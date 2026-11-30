@@ -2,589 +2,488 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gesture Sound Experience</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>interactive pleasure experience</title>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
-  <script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.11/p5.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/15.1.22/Tone.js"></script>
 
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #ed8cb8;
-      font-family: Arial, sans-serif;
-      cursor: none;
-    }
-
-    canvas {
-      display: block;
-    }
-
-    #startScreen {
-      position: fixed;
-      inset: 0;
-      z-index: 10;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      gap: 18px;
-      background: rgba(20, 10, 30, 0.88);
-      color: white;
-      text-align: center;
-      padding: 24px;
-      cursor: default;
-    }
-
-    #startScreen h1 {
-      font-size: clamp(28px, 5vw, 54px);
-      font-weight: 300;
-      letter-spacing: 5px;
-    }
-
-    #startScreen p {
-      max-width: 450px;
-      line-height: 1.6;
-      opacity: 0.8;
-    }
-
-    #startButton {
-      border: 1px solid white;
-      border-radius: 40px;
-      padding: 16px 36px;
-      background: transparent;
-      color: white;
-      font-size: 14px;
-      letter-spacing: 2px;
-      cursor: pointer;
-      transition: background 0.3s, color 0.3s;
-    }
-
-    #startButton:hover {
-      background: white;
-      color: #3b214d;
-    }
-
-    #status {
-      position: fixed;
-      left: 20px;
-      bottom: 18px;
-      z-index: 5;
-      color: white;
-      font-size: 11px;
-      letter-spacing: 1px;
-      opacity: 0.65;
-      pointer-events: none;
-    }
-
-    #cornerLabels {
-      position: fixed;
-      inset: 0;
-      z-index: 2;
-      pointer-events: none;
-      color: white;
-      font-size: 11px;
-      letter-spacing: 2px;
-      opacity: 0.65;
-    }
-
-    .corner {
-      position: absolute;
-      padding: 24px;
-      line-height: 1.7;
-    }
-
-    .top-left { top: 0; left: 0; }
-    .top-right { top: 0; right: 0; text-align: right; }
-    .bottom-left { bottom: 0; left: 0; }
-    .bottom-right { bottom: 0; right: 0; text-align: right; }
-  </style>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: #f58cba; font-family: Arial, sans-serif;
+}
+canvas { position: fixed; inset: 0; display: block; z-index: 1; }
+#interface {
+  position: fixed; top: 30px; left: 35px; z-index: 5;
+  color: white; pointer-events: none; mix-blend-mode: difference;
+}
+#interface h1 { font-size: 23px; letter-spacing: 4px; font-weight: 400; }
+#interface p { margin-top: 9px; font-size: 11px; letter-spacing: 1.5px; }
+#status { margin-top: 14px; font-size: 10px; letter-spacing: 1px; }
+#startScreen {
+  position: fixed; inset: 0; z-index: 10; display: flex;
+  align-items: center; justify-content: center; flex-direction: column;
+  gap: 20px; background: rgba(30, 10, 40, 0.35);
+  backdrop-filter: blur(12px); color: white; text-align: center;
+}
+#startScreen h2 {
+  font-size: clamp(24px, 5vw, 42px); font-weight: 300; letter-spacing: 5px;
+}
+#startScreen p {
+  font-size: 12px; letter-spacing: 1px; opacity: .8; padding: 0 20px;
+}
+#startButton {
+  margin-top: 10px; padding: 15px 35px;
+  border: 1px solid rgba(255,255,255,.8); border-radius: 40px;
+  color: white; background: transparent; cursor: pointer;
+  letter-spacing: 2px; font-size: 11px; transition: .3s;
+}
+#startButton:hover { color: #a64bba; background: white; }
+#startButton:disabled { opacity: .55; cursor: wait; }
+#cameraPreview { display: none !important; }
+@media (max-width: 600px) {
+  #interface { top: 20px; left: 20px; }
+}
+</style>
 </head>
-
 <body>
+<div id="interface">
+  <h1>motion / sound</h1>
+  <p>move your index finger for pleasure</p>
+  <div id="status" role="status" aria-live="polite">waiting for pleasure . . .</div>
+</div>
 
-  <div id="startScreen">
-    <h1>TOUCH THE SOUND</h1>
-    <p>
-      Move your index finger through the space.
-      Explore the four sound corners, create particles,
-      and discover how movement changes the sound.
-    </p>
-    <button id="startButton">START EXPERIENCE</button>
-  </div>
-
-  <div id="cornerLabels">
-    <div class="corner top-left">528 Hz<br>TRIANGLE</div>
-    <div class="corner top-right">964 Hz<br>SAWTOOTH</div>
-    <div class="corner bottom-left">174 Hz<br>SINE</div>
-    <div class="corner bottom-right">432 Hz<br>TRIANGLE</div>
-  </div>
-
-  <div id="status">INITIALIZING CAMERA...</div>
+<div id="startScreen">
+  <h2>enter the experience</h2>
+  <p>allow camera access and move your index finger to activate the experience.</p>
+  <button id="startButton" type="button">START EXPERIENCE</button>
+</div>
 
 <script>
-/* =========================================
-   GLOBAL VARIABLES
-========================================= */
+"use strict";
 
-let video;
-let handPose;
+// -------------------- State --------------------
+let videoElement = null;
+let handLandmarker = null;
+let visionFrameRequest = null;
+let lastVideoTime = -1;
 let hands = [];
-
-let pointerX = 0;
-let pointerY = 0;
-let previousX = 0;
-let previousY = 0;
-let pointerSpeed = 0;
-
 let particles = [];
-let trackingReady = false;
+let pointerX = 0, pointerY = 0;
+let previousX = 0, previousY = 0;
+let smoothX = 0, smoothY = 0;
+let speed = 0;
+let tracking = false;
+let detectionFrames = 0;
+let lastDetectionTime = 0;
+let trackerPhase = "idle";
+let trackerStartedAt = 0;
+let trackerCallbackReceived = false;
+let trackerVideoStartTime = 0;
+let trackerVideoLastTime = 0;
+let experienceStarted = false;
 let audioReady = false;
+let pink, purple;
 
+// Tone.js audio
 let oscillators = [];
-let distortion;
-let reverb;
-let limiter;
+let voiceGains = [];
+let distortion = null;
+let reverb = null;
+let currentVolumes = [0, 0, 0, 0];
+let lastAudioUpdate = 0;
 
-let smoothedDistortion = 0.15;
+// Order: top-left, top-right, bottom-left, bottom-right
+const corners = [[0, 0], [1, 0], [0, 1], [1, 1]];
+const statusElement = document.getElementById("status");
+const startButton = document.getElementById("startButton");
+const startScreen = document.getElementById("startScreen");
 
+function setStatus(message) {
+  statusElement.textContent = message;
+}
 
-/* =========================================
-   P5 SETUP
-========================================= */
-
+// -------------------- p5 setup / drawing --------------------
 function setup() {
   createCanvas(windowWidth, windowHeight);
+  pixelDensity(1);
+  pink = color(255, 105, 180);
+  purple = color(115, 45, 190);
+  smoothX = pointerX = previousX = width / 2;
+  smoothY = pointerY = previousY = height / 2;
+}
 
-  pointerX = width / 2;
-  pointerY = height / 2;
+function draw() {
+  if (!width || !height) return;
 
+  if (tracking && hands.length > 0 && videoElement) {
+    const tip = getIndexTip(hands[0]);
+    if (tip) {
+      const videoWidth = videoElement.videoWidth || 640;
+      const videoHeight = videoElement.videoHeight || 480;
+      // ml5 normally reports pixel coordinates. Also accept normalized 0..1 points.
+      const rawX = tip.x <= 1.5 ? tip.x * videoWidth : tip.x;
+      const rawY = tip.y <= 1.5 ? tip.y * videoHeight : tip.y;
+      // Mirror horizontally so movement feels natural, like looking in a mirror.
+      const targetX = map(rawX, 0, videoWidth, width, 0);
+      const targetY = map(rawY, 0, videoHeight, 0, height);
+      smoothX = lerp(smoothX, constrain(targetX, 0, width), 0.35);
+      smoothY = lerp(smoothY, constrain(targetY, 0, height), 0.35);
+    }
+  }
+
+  pointerX = smoothX;
+  pointerY = smoothY;
+
+  const distance = dist(pointerX, pointerY, previousX, previousY);
+  speed = lerp(speed, distance, 0.2);
+
+  // Keep the previous point for the trail, then update it.
+  const trailX = previousX;
+  const trailY = previousY;
   previousX = pointerX;
   previousY = pointerY;
 
-  noCursor();
+  const gradientAmount = constrain((pointerX / width + pointerY / height) / 2, 0, 1);
+  background(lerpColor(pink, purple, gradientAmount));
 
-  video = createCapture(VIDEO, () => {
-    document.getElementById("status").textContent =
-      "CAMERA CONNECTED — SHOW YOUR HAND";
-  });
+  // Movement speed controls particle emission.
+  const emission = map(speed, 0, 35, 0, 15, true);
+  let count = floor(emission);
+  if (random() < emission - count) count++;
 
-  video.size(640, 480);
-  video.hide();
+  for (let i = 0; i < count; i++) {
+    const particleX = lerp(pointerX, trailX, random(0, 0.1));
+    const particleY = lerp(pointerY, trailY, random(0, 0.1));
+    particles.push(new Particle(particleX, particleY, speed));
+  }
 
-  handPose = ml5.handPose({
-    flipped: true
-  });
+  if (particles.length > 900) particles.splice(0, particles.length - 900);
 
-  handPose.detectStart(video, gotHands);
+  blendMode(ADD);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    particles[i].update();
+    particles[i].display();
+    if (particles[i].finished()) particles.splice(i, 1);
+  }
+  blendMode(BLEND);
 
-  document.getElementById("startButton")
-    .addEventListener("click", startExperience);
-}
+  noStroke();
+  fill(255, 180, 230, 20); circle(pointerX, pointerY, 100);
+  fill(255, 180, 230, 30); circle(pointerX, pointerY, 65);
+  fill(255, 255, 255, 100); circle(pointerX, pointerY, 30);
+  fill(255); circle(pointerX, pointerY, 7);
 
-
-/* =========================================
-   START AUDIO AND EXPERIENCE
-========================================= */
-
-async function startExperience() {
-  const button = document.getElementById("startButton");
-
-  button.textContent = "STARTING...";
-  button.disabled = true;
-
-  try {
-    await startAudio();
-
-    document.getElementById("startScreen").style.display = "none";
-
-    document.getElementById("status").textContent =
-      "MOVE YOUR INDEX FINGER TO EXPLORE";
-
-  } catch (error) {
-    console.error("Audio initialization failed:", error);
-    button.textContent = "CLICK TO TRY AGAIN";
-    button.disabled = false;
+  if (experienceStarted) {
+    if (tracking) {
+      setStatus("TRACKING ACTIVE");
+    } else if (trackerPhase === "detecting" && trackerCallbackReceived) {
+      setStatus("HAND TRACKER ACTIVE — SHOW YOUR HAND TO THE CAMERA");
+    } else if (trackerPhase === "detecting" && performance.now() - trackerStartedAt > 15000) {
+      const videoAdvancing = videoElement && videoElement.elt &&
+        videoElement.elt.currentTime > trackerVideoStartTime + 0.5;
+      setStatus(videoAdvancing
+        ? "VIDEO IS RUNNING, BUT ML5 IS NOT RETURNING RESULTS — CHECK BROWSER COMPATIBILITY"
+        : "CAMERA VIDEO IS NOT ADVANCING — RESTART CAMERA OR USE A STANDARD BROWSER TAB");
+    } else if (trackerPhase === "detecting") {
+      setStatus("HAND TRACKER STARTING…");
+    } else if (trackerPhase === "model-loading") {
+      setStatus("LOADING HAND-TRACKING MODEL…");
+    } else {
+      setStatus("CAMERA ACTIVE — INITIALIZING HAND TRACKER…");
+    }
+    updateAudio();
   }
 }
 
+class Particle {
+  constructor(x, y, movementSpeed) {
+    this.x = x; this.y = y;
+    const angle = random(TWO_PI);
+    const force = random(0.2, 1.5) + movementSpeed * 0.04;
+    this.vx = cos(angle) * force;
+    this.vy = sin(angle) * force;
+    this.size = random(4, 12) + min(movementSpeed * 0.12, 5);
+    this.alpha = random(130, 230);
+    this.decay = random(1.2, 2.8);
+    this.color = random([
+      color(255, 190, 230), color(225, 170, 255),
+      color(255, 255, 255), color(190, 145, 255)
+    ]);
+  }
+  update() {
+    this.x += this.vx; this.y += this.vy;
+    this.vx *= 0.97; this.vy *= 0.97;
+    this.alpha -= this.decay;
+    this.size *= 0.993;
+  }
+  display() {
+    noStroke();
+    this.color.setAlpha(this.alpha * 0.12);
+    fill(this.color); circle(this.x, this.y, this.size * 4);
+    this.color.setAlpha(this.alpha * 0.3);
+    fill(this.color); circle(this.x, this.y, this.size * 2);
+    this.color.setAlpha(this.alpha);
+    fill(this.color); circle(this.x, this.y, this.size);
+  }
+  finished() { return this.alpha <= 0; }
+}
 
-/* =========================================
-   FOUR OSCILLATORS
-========================================= */
+// -------------------- Camera / MediaPipe Hand Landmarker --------------------
+function getIndexTip(hand) {
+  if (!hand) return null;
+  const named = hand.index_finger_tip;
+  if (named && Number.isFinite(Number(named.x)) && Number.isFinite(Number(named.y))) {
+    return { x: Number(named.x), y: Number(named.y) };
+  }
+  if (Array.isArray(hand.keypoints)) {
+    const point = hand.keypoints.find(p => p && p.name === "index_finger_tip") || hand.keypoints[8];
+    if (point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))) {
+      return { x: Number(point.x), y: Number(point.y) };
+    }
+  }
+  return null;
+}
 
+function processHandLandmarkerFrame() {
+  if (!handLandmarker || !videoElement || !experienceStarted) return;
+  const video = videoElement.elt;
+  if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try {
+      const result = handLandmarker.detectForVideo(video, performance.now());
+      trackerCallbackReceived = true;
+      detectionFrames++;
+      const landmarks = result && result.landmarks ? result.landmarks : [];
+      if (landmarks.length) {
+        const names = ["wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip", "index_finger_mcp", "index_finger_pip", "index_finger_dip", "index_finger_tip", "middle_finger_mcp", "middle_finger_pip", "middle_finger_dip", "middle_finger_tip", "ring_finger_mcp", "ring_finger_pip", "ring_finger_dip", "ring_finger_tip", "pinky_mcp", "pinky_pip", "pinky_dip", "pinky_tip"];
+        hands = landmarks.map(points => ({
+          keypoints: points.map((point, index) => ({ x: point.x, y: point.y, z: point.z, name: names[index] || `point_${index}` }))
+        }));
+        tracking = Boolean(getIndexTip(hands[0]));
+        if (tracking) setStatus("TRACKING ACTIVE — INDEX FINGER DETECTED");
+      } else {
+        hands = [];
+        tracking = false;
+      }
+    } catch (error) {
+      console.error("MediaPipe frame detection error:", error);
+      trackerPhase = "error";
+      setStatus("TRACKING ERROR: " + (error.message || String(error)));
+      return;
+    }
+  }
+  visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
+}
+
+async function startCameraAndTracking() {
+  if (typeof createCapture !== "function") {
+    throw new Error("p5 camera capture is unavailable. Check that p5.js loaded correctly.");
+  }
+
+  setStatus("Opening camera…");
+  videoElement = createCapture(VIDEO);
+  videoElement.size(640, 480);
+  videoElement.hide();
+  const cameraVideo = videoElement.elt;
+  cameraVideo.muted = true;
+  cameraVideo.autoplay = true;
+  cameraVideo.playsInline = true;
+  cameraVideo.setAttribute("playsinline", "");
+  cameraVideo.setAttribute("webkit-playsinline", "");
+
+  await new Promise((resolve, reject) => {
+    if (cameraVideo.readyState >= HTMLMediaElement.HAVE_METADATA) return resolve();
+    const ready = () => { cleanup(); resolve(); };
+    const failed = () => { cleanup(); reject(new Error("Camera opened, but the video stream could not be read.")); };
+    const cleanup = () => {
+      cameraVideo.removeEventListener("loadedmetadata", ready);
+      cameraVideo.removeEventListener("error", failed);
+    };
+    cameraVideo.addEventListener("loadedmetadata", ready, { once: true });
+    cameraVideo.addEventListener("error", failed, { once: true });
+  });
+  await cameraVideo.play();
+
+  const frameDeadline = performance.now() + 8000;
+  const firstFrame = cameraVideo.currentTime;
+  while (cameraVideo.currentTime <= firstFrame && performance.now() < frameDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (!cameraVideo.videoWidth || !cameraVideo.videoHeight || cameraVideo.currentTime <= firstFrame) {
+    throw new Error("The camera is open, but its video frames are not advancing.");
+  }
+
+  setStatus("Loading MediaPipe hand-tracking model…");
+  trackerPhase = "model-loading";
+  // Use MediaPipe directly rather than ml5's wrapper. This avoids the ml5
+  // inference loop that was loading successfully but never returning results.
+  const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+  const visionFiles = await vision.FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  handLandmarker = await vision.HandLandmarker.createFromOptions(visionFiles, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      delegate: "CPU"
+    },
+    runningMode: "VIDEO",
+    numHands: 1
+  });
+
+  detectionFrames = 0;
+  trackerCallbackReceived = false;
+  lastVideoTime = -1;
+  hands = [];
+  tracking = false;
+  trackerPhase = "detecting";
+  setStatus("HAND TRACKER RUNNING — SHOW YOUR HAND TO THE CAMERA");
+  console.log("MediaPipe Hand Landmarker ready", {
+    videoWidth: cameraVideo.videoWidth,
+    videoHeight: cameraVideo.videoHeight,
+    readyState: cameraVideo.readyState
+  });
+  experienceStarted = true;
+  visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
+}
+
+// -------------------- Tone.js audio --------------------
 async function startAudio() {
+  if (!window.Tone) throw new Error("Tone.js did not load. Check your internet connection.");
+
+  // Must be called directly from the button's user gesture.
   await Tone.start();
 
-  // Main distortion effect
-  distortion = new Tone.Distortion({
-    distortion: 0.15,
-    oversample: "4x",
-    wet: 1
-  });
-
-  // Reverb effect
-  reverb = new Tone.Reverb({
-    decay: 5,
-    preDelay: 0.04,
-    wet: 0.45
-  });
-
+  distortion = new Tone.Distortion({ distortion: 0.78, oversample: "4x" });
+  reverb = new Tone.Reverb({ decay: 4.5, preDelay: 0.02, wet: 0.38 });
   await reverb.generate();
 
-  // Output protection
-  limiter = new Tone.Limiter(-20);
-
+  // Shared effects chain: voices -> individual gains -> distortion -> reverb -> speakers.
   distortion.connect(reverb);
-  reverb.connect(limiter);
-  limiter.toDestination();
+  reverb.toDestination();
 
-  const voices = [
-    {
-      name: "LOWER LEFT",
-      frequency: 174,
-      type: "sine",
-      pan: -0.8,
-      x: 0,
-      y: 1
-    },
-    {
-      name: "LOWER RIGHT",
-      frequency: 432,
-      type: "triangle",
-      pan: 0.8,
-      x: 1,
-      y: 1
-    },
-    {
-      name: "UPPER LEFT",
-      frequency: 528,
-      type: "triangle",
-      pan: -0.8,
-      x: 0,
-      y: 0
-    },
-    {
-      name: "UPPER RIGHT",
-      frequency: 964,
-      type: "sawtooth",
-      pan: 0.8,
-      x: 1,
-      y: 0
-    }
+  const voiceSpecs = [
+    { frequency: 528, type: "square" },   // top-left
+    { frequency: 964, type: "sawtooth" }, // top-right
+    { frequency: 174, type: "sine" },     // bottom-left
+    { frequency: 432, type: "triangle" }  // bottom-right
   ];
 
-  voices.forEach((voice) => {
-    const oscillator = new Tone.Oscillator({
-      frequency: voice.frequency,
-      type: voice.type
-    });
-
-    const gain = new Tone.Gain(0.025);
-    const panner = new Tone.Panner(voice.pan);
-
-    oscillator.connect(gain);
-    gain.connect(panner);
-    panner.connect(distortion);
-
-    oscillator.start();
-
-    oscillators.push({
-      oscillator,
-      gain,
-      panner,
-      ...voice
-    });
+  voiceSpecs.forEach(spec => {
+    const gain = new Tone.Gain(0).connect(distortion);
+    const osc = new Tone.Oscillator(spec.frequency, spec.type).connect(gain);
+    osc.start();
+    voiceGains.push(gain);
+    oscillators.push(osc);
   });
 
   audioReady = true;
 }
 
+function updateAudio() {
+  if (!audioReady || !voiceGains.length || !width || !height) return;
 
-/* =========================================
-   HAND TRACKING
-========================================= */
+  // Limit parameter updates to 25 times per second. This avoids continually
+  // replacing Tone.js ramps on every animation frame while keeping tracking responsive.
+  const now = performance.now();
+  if (now - lastAudioUpdate < 40) return;
+  const elapsed = lastAudioUpdate ? (now - lastAudioUpdate) / 1000 : 0.04;
+  lastAudioUpdate = now;
 
-function gotHands(results) {
-  hands = results;
+  const x = constrain(pointerX / width, 0, 1);
+  const y = constrain(pointerY / height, 0, 1);
+  const smoothing = 1 - Math.exp(-elapsed / 0.18);
 
-  if (results.length > 0) {
-    const fingertip = results[0].keypoints[8];
+  for (let i = 0; i < voiceGains.length; i++) {
+    const dx = x - corners[i][0];
+    const dy = y - corners[i][1];
+    const normalizedDistance = constrain(Math.sqrt(dx * dx + dy * dy) / Math.sqrt(2), 0, 1);
 
-    const targetX = map(
-      fingertip.x,
-      0,
-      video.width,
-      0,
-      width
+    // Each voice reaches full level at its assigned corner and retains
+    // a 5% level at the exact screen center. This leaves a soft layer of
+    // all four voices in the middle for a little more crossover.
+    const centerRadius = Math.sqrt(0.5);
+    const fadePosition = constrain(
+      Math.sqrt(dx * dx + dy * dy) / centerRadius, 0, 1
     );
-
-    const targetY = map(
-      fingertip.y,
-      0,
-      video.height,
-      0,
-      height
+    // Smooth cosine fade from 100% at the assigned corner to 5% at center.
+    const fadeCurve = Math.pow(Math.cos(fadePosition * Math.PI / 2), 2);
+    const minimumLevel = 0.05;
+    const targetVolume = 0.1 * (
+      minimumLevel + (1 - minimumLevel) * fadeCurve
     );
+    currentVolumes[i] += (targetVolume - currentVolumes[i]) * smoothing;
+    voiceGains[i].gain.rampTo(currentVolumes[i], 0.09);
+  }
 
-    pointerX = lerp(pointerX, targetX, 0.35);
-    pointerY = lerp(pointerY, targetY, 0.35);
-
-    trackingReady = true;
-
-    document.getElementById("status").textContent =
-      "HAND TRACKING ACTIVE";
-  } else {
-    trackingReady = false;
-
-    document.getElementById("status").textContent =
-      "SHOW YOUR HAND TO THE CAMERA";
+  // Distortion is subtle at the screen center and grows toward all four edges.
+  const distanceFromCenter = Math.sqrt(
+    Math.pow((x - 0.5) * 2, 2) + Math.pow((y - 0.5) * 2, 2)
+  ) / Math.sqrt(2);
+  const edgeAmount = constrain(distanceFromCenter, 0, 1);
+  if (distortion) {
+    distortion.distortion = 0.04 + edgeAmount * 0.88;
   }
 }
 
+// -------------------- Start button --------------------
+startButton.addEventListener("click", async () => {
+  if (experienceStarted) return;
 
-/* =========================================
-   MAIN DRAW LOOP
-========================================= */
+  startButton.disabled = true;
+  startButton.textContent = "STARTING…";
+  setStatus("Starting audio and requesting camera permission…");
 
-function draw() {
-  drawGradient();
+  try {
+    // Start audio immediately within the click handler to satisfy browser autoplay policy.
+    await startAudio();
+    setStatus("Audio ready. Starting camera and hand tracking…");
 
-  const speed = dist(
-    pointerX,
-    pointerY,
-    previousX,
-    previousY
-  );
+    await startCameraAndTracking();
 
-  pointerSpeed = lerp(pointerSpeed, speed, 0.25);
+    experienceStarted = true;
+    startScreen.style.display = "none";
+    setStatus("Hand tracker ready — show your index finger");
+  } catch (error) {
+    console.error("Could not start experience:", error);
+    setStatus("START FAILED: " + (error && error.message ? error.message : String(error)));
+    startButton.disabled = false;
+    startButton.textContent = "TRY AGAIN";
 
-  if (trackingReady) {
-    createParticles();
-  }
-
-  updateParticles();
-  drawParticles();
-  drawCursor();
-
-  if (audioReady) {
-    updateCornerSounds();
-    updateDistortion();
-  }
-
-  previousX = pointerX;
-  previousY = pointerY;
-}
-
-
-/* =========================================
-   PINK TO PURPLE GRADIENT
-========================================= */
-
-function drawGradient() {
-  const ctx = drawingContext;
-
-  const gradient = ctx.createLinearGradient(
-    0, 0,
-    width, height
-  );
-
-  gradient.addColorStop(0, "#f18dbb");
-  gradient.addColorStop(0.5, "#c16ab9");
-  gradient.addColorStop(1, "#693c9b");
-
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
-}
-
-
-/* =========================================
-   PARTICLE CREATION
-========================================= */
-
-function createParticles() {
-  const amount = Math.min(
-    12,
-    Math.floor(pointerSpeed / 2) + 1
-  );
-
-  for (let i = 0; i < amount; i++) {
-    particles.push({
-      x: pointerX + random(-8, 8),
-      y: pointerY + random(-8, 8),
-      size: random(3, 12),
-      alpha: random(120, 230),
-      life: 255,
-      vx: random(-1.5, 1.5),
-      vy: random(-1.5, 1.5)
-    });
-  }
-
-  if (particles.length > 900) {
-    particles.splice(0, particles.length - 900);
-  }
-}
-
-
-/* =========================================
-   PARTICLE MOVEMENT
-========================================= */
-
-function updateParticles() {
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-
-    p.x += p.vx;
-    p.y += p.vy;
-
-    p.life -= 2.2;
-    p.alpha = p.life;
-
-    p.size *= 0.994;
-
-    if (p.life <= 0) {
-      particles.splice(i, 1);
+    // If startup failed, stop the detector and camera cleanly.
+    if (visionFrameRequest) cancelAnimationFrame(visionFrameRequest);
+    visionFrameRequest = null;
+    if (handLandmarker) { try { handLandmarker.close(); } catch (_) {} handLandmarker = null; }
+    if (videoElement) {
+      const cameraVideo = videoElement.elt || videoElement;
+      if (cameraVideo.srcObject) cameraVideo.srcObject.getTracks().forEach(track => track.stop());
+      if (typeof videoElement.remove === "function") videoElement.remove();
+      else if (cameraVideo.parentNode) cameraVideo.parentNode.removeChild(cameraVideo);
+      videoElement = null;
     }
+    trackerPhase = "idle";
+    tracking = false;
+    hands = [];
   }
-}
-
-
-/* =========================================
-   PARTICLE RENDERING
-========================================= */
-
-function drawParticles() {
-  noStroke();
-
-  for (const p of particles) {
-    fill(255, 220, 245, p.alpha * 0.13);
-    circle(p.x, p.y, p.size * 4);
-
-    fill(255, 225, 250, p.alpha * 0.4);
-    circle(p.x, p.y, p.size * 2);
-
-    fill(255, 255, 255, p.alpha);
-    circle(p.x, p.y, p.size);
-  }
-}
-
-
-/* =========================================
-   CUSTOM FINGER CURSOR
-========================================= */
-
-function drawCursor() {
-  if (!trackingReady) return;
-
-  push();
-
-  noStroke();
-
-  fill(255, 255, 255, 25);
-  circle(pointerX, pointerY, 70);
-
-  fill(255, 255, 255, 45);
-  circle(pointerX, pointerY, 48);
-
-  noFill();
-  stroke(255, 255, 255, 190);
-  strokeWeight(1.5);
-  circle(pointerX, pointerY, 32);
-
-  noStroke();
-  fill(255, 255, 255, 240);
-  circle(pointerX, pointerY, 9);
-
-  pop();
-}
-
-
-/* =========================================
-   FOUR-CORNER SOUND INTERACTION
-========================================= */
-
-function updateCornerSounds() {
-  oscillators.forEach((voice) => {
-    const cornerX = voice.x * width;
-    const cornerY = voice.y * height;
-
-    const distance = dist(
-      pointerX,
-      pointerY,
-      cornerX,
-      cornerY
-    );
-
-    const maxDistance = dist(
-      0, 0,
-      width, height
-    );
-
-    const proximity = 1 - constrain(
-      distance / maxDistance,
-      0,
-      1
-    );
-
-    // Every voice remains audible.
-    // Its level increases as the finger approaches its corner.
-    const volume = 0.35 + proximity * 0.65;
-
-    voice.gain.gain.rampTo(
-      0.025 * volume,
-      0.08
-    );
-  });
-}
-
-
-/* =========================================
-   EDGE-RESPONSIVE DISTORTION
-========================================= */
-
-function updateDistortion() {
-  const centerX = width / 2;
-  const centerY = height / 2;
-
-  const dx = Math.abs(pointerX - centerX) / centerX;
-  const dy = Math.abs(pointerY - centerY) / centerY;
-
-  const distance = Math.min(
-    1,
-    Math.max(dx, dy)
-  );
-
-  const targetDistortion =
-    0.15 + Math.pow(distance, 0.65) * 0.84;
-
-  smoothedDistortion = lerp(
-    smoothedDistortion,
-    targetDistortion,
-    0.12
-  );
-
-  distortion.distortion = smoothedDistortion;
-}
-
-
-/* =========================================
-   WINDOW RESIZING
-========================================= */
+});
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
+  if (!experienceStarted) {
+    smoothX = pointerX = width / 2;
+    smoothY = pointerY = height / 2;
+  }
 }
 
+window.addEventListener("error", event => {
+  console.error("Page error:", event.message);
+});
+window.addEventListener("unhandledrejection", event => {
+  console.error("Unhandled promise rejection:", event.reason);
+});
 </script>
 </body>
 </html>
