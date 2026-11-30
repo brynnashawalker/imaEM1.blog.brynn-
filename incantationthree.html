@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Motion / Sound Experience</title>
+<title>interactive pleasure experience</title>
 
 <!-- p5.js and ml5.js -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
@@ -138,14 +138,14 @@ canvas {
 <body>
 
 <div id="interface">
-    <h1>MOTION / SOUND</h1>
-    <p>Move your index finger to interact</p>
-    <div id="status">Waiting to start...</div>
+    <h1>motion / sound</h1>
+    <p>move your index finger for pleasure</p>
+    <div id="status">waiting for pleasure . . .</div>
 </div>
 
 <div id="startScreen">
-    <h2>ENTER THE EXPERIENCE</h2>
-    <p>Allow camera access and move your index finger to create.</p>
+    <h2>enter the experience</h2>
+    <p>allow camera move your index finger to activate pleasure.</p>
     <button id="startButton">START EXPERIENCE</button>
 </div>
 
@@ -219,10 +219,10 @@ function setup() {
 
     // Initialize audio
     sounds = [
-        new Audio("audio/top-left.mp3"),
-        new Audio("audio/top-right.mp3"),
-        new Audio("audio/bottom-left.mp3"),
-        new Audio("audio/bottom-right.mp3")
+        new Audio("audio/speaker.fun.brynn~.mp3"), 
+        new Audio("audio/pleasure-mic-play.mp3"),
+        new Audio("audio/feedthisback.brynn~.mp3"),
+        new Audio("audio/electromagnetish.brynn~.mp3")
     ];
 
     sounds.forEach(sound => {
