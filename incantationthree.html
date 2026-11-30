@@ -354,18 +354,22 @@ visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
 async function startAudio() {
   if (!window.Tone) throw new Error("Tone.js did not load. Check your internet connection.");
 
-  // Start audio immediately within the button gesture to satisfy browser autoplay policy.
+  // Resume the audio context directly from the START button gesture.
   await Tone.start();
+
+  // Avoid creating duplicate players if the user retries after a camera error.
+  if (audioPlayers.length) return;
 
   distortion = new Tone.Distortion({ distortion: 0.78, oversample: "4x" });
   reverb = new Tone.Reverb({ decay: 4.5, preDelay: 0.02, wet: 0.38 });
-  await reverb.generate();
+  // Reverb impulse generation can continue in the background; it must not hold
+  // the START screen open while the camera and tracker initialize.
+  reverb.generate().catch(error => console.warn("Reverb generation issue:", error));
 
-  // Shared effects chain: MP3 players -> individual gains -> distortion -> reverb -> speakers.
   distortion.connect(reverb);
   reverb.toDestination();
 
-  // Keep this order aligned with corners: top-left, top-right, bottom-left, bottom-right.
+  // Order: upper-left, upper-right, lower-left, lower-right.
   const audioFiles = [
     "speaker.fun.brynn~.mp3",
     "pleasure-mic-play.mp3",
@@ -373,25 +377,38 @@ async function startAudio() {
     "electromagnetish.brynn~.mp3"
   ];
 
-  audioFiles.forEach(fileName => {
+  let loadedCount = 0;
+  audioFiles.forEach((fileName, index) => {
     const gain = new Tone.Gain(0).connect(distortion);
+    voiceGains.push(gain);
+
     const player = new Tone.Player({
       url: fileName,
       loop: true,
       autostart: false,
       fadeIn: 0.03,
-      fadeOut: 0.03
+      fadeOut: 0.03,
+      onload: () => {
+        // Start each sound as soon as its own file is ready. Do not wait for
+        // the slowest file before allowing the visual experience to begin.
+        if (Tone.context.state === "running" && player.state !== "started") player.start();
+        loadedCount++;
+        audioReady = true;
+        if (loadedCount === audioFiles.length) {
+          console.log("All four MP3 files loaded and playing.");
+        }
+      },
+      onerror: error => {
+        console.error("Could not load audio file:", fileName, error);
+        setStatus("AUDIO FILE NOT FOUND: " + fileName);
+      }
     }).connect(gain);
 
-    voiceGains.push(gain);
     audioPlayers.push(player);
   });
 
-  // Wait until all four MP3 files have loaded before starting playback.
-  await Tone.loaded();
-  audioPlayers.forEach(player => player.start());
-
-  audioReady = true;
+  // Audio loading is intentionally non-blocking. The camera/tracker startup
+  // continues even if a file is slow or unavailable.
 }
 function updateAudio() {
 if (!audioReady || !voiceGains.length || !width || !height) return;
@@ -450,7 +467,7 @@ setStatus("Starting audio and requesting camera permission…");
 try {
 // Start audio immediately within the click handler to satisfy browser autoplay policy.
 await startAudio();
-setStatus("Audio ready. Starting camera and hand tracking…");
+setStatus("Audio is loading in the background. Starting camera and hand tracking…");
 
 await startCameraAndTracking();
 
