@@ -58,7 +58,7 @@ canvas { position: fixed; inset: 0; display: block; z-index: 1; }
 <div id="startScreen">
   <h2>activate queer pleasure</h2>
   <p>camera + fingers = queer pleasure experience</p>
-  <button id="startButton" type="button">activate pleasure</button>
+  <button id="startButton" type="button">turn me on</button>
 </div>
 
 <script>
@@ -488,10 +488,10 @@ function processHandLandmarkerFrame() {
 
 async function startCameraAndTracking() {
   if (typeof createCapture !== "function") {
-    throw new Error("p5 camera capture is unavailable. Check that p5.js loaded correctly.");
+    throw new Error("p5 came early. please try p5.js again.");
   }
 
-  setStatus("Opening camera…");
+  setStatus("dialating . . .");
   videoElement = createCapture(VIDEO);
   videoElement.size(640, 480);
   videoElement.hide();
@@ -524,8 +524,8 @@ async function startCameraAndTracking() {
     throw new Error("The camera is open, but its video frames are not advancing.");
   }
 
-  setStatus("Loading MediaPipe hand-tracking model…");
-  trackerPhase = "model-loading";
+  setStatus("get ready for heavy petting . . .");
+  trackerPhase = "pleasure-loading";
   // Use MediaPipe directly rather than ml5's wrapper. This avoids the ml5
   // inference loop that was loading successfully but never returning results.
   const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
@@ -557,8 +557,8 @@ async function startCameraAndTracking() {
   hands = [];
   tracking = false;
   trackerPhase = "detecting";
-  setStatus("HAND TRACKER RUNNING — SHOW YOUR HAND TO THE CAMERA");
-  console.log("MediaPipe Hand Landmarker ready", {
+  setStatus("vibrator running — show me some love");
+  console.log("foreplay success", {
     videoWidth: cameraVideo.videoWidth,
     videoHeight: cameraVideo.videoHeight,
     readyState: cameraVideo.readyState
@@ -569,7 +569,7 @@ async function startCameraAndTracking() {
 
 // -------------------- Tone.js audio --------------------
 async function startAudio() {
-  if (!window.Tone) throw new Error("Tone.js did not load. Check your internet connection.");
+  if (!window.Tone) throw new Error("Tone.js blew early. try again.");
 
   // Must be called directly from the button's user gesture.
   await Tone.start();
@@ -763,21 +763,21 @@ startButton.addEventListener("click", async () => {
   if (experienceStarted) return;
 
   startButton.disabled = true;
-  startButton.textContent = "STARTING…";
-  setStatus("Starting audio and requesting camera permission…");
+  startButton.textContent = "blushing . . .";
+  setStatus("requesting ethusiastic consent for these vibes");
 
   try {
     // Start audio immediately within the click handler to satisfy browser autoplay policy.
     await startAudio();
-    setStatus("Audio ready. Starting camera and hand tracking…");
+    setStatus("i can hear you. warming up for heavy petting . . .");
 
     await startCameraAndTracking();
 
     experienceStarted = true;
     startScreen.style.display = "none";
-    setStatus("Hand tracker ready — show your index finger");
+    setStatus("i'm hot — i'm ready to go");
   } catch (error) {
-    console.error("Could not start experience:", error);
+    console.error("i'm in my head:", error);
     setStatus("START FAILED: " + (error && error.message ? error.message : String(error)));
     startButton.disabled = false;
     startButton.textContent = "TRY AGAIN";
