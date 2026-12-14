@@ -4,48 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>interactive pleasure experience</title>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.11/p5.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/15.1.22/Tone.js"></script>
-
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html, body {
-  width: 100%; height: 100%; overflow: hidden;
-  background: #f58cba; font-family: Arial, sans-serif;
-}
+html, body { width: 100%; height: 100%; overflow: hidden; background: #f58cba; font-family: Arial, sans-serif; }
 canvas { position: fixed; inset: 0; display: block; z-index: 1; }
-#interface {
-  position: fixed; top: 30px; left: 35px; z-index: 5;
-  color: white; pointer-events: none; mix-blend-mode: difference;
-}
+#interface { position: fixed; top: 30px; left: 35px; z-index: 5; color: white; pointer-events: none; mix-blend-mode: difference; }
 #interface h1 { font-size: 23px; letter-spacing: 4px; font-weight: 400; }
 #interface p { margin-top: 9px; font-size: 11px; letter-spacing: 1.5px; }
 #status { margin-top: 14px; font-size: 10px; letter-spacing: 1px; }
-#startScreen {
-  position: fixed; inset: 0; z-index: 10; display: flex;
-  align-items: center; justify-content: center; flex-direction: column;
-  gap: 20px; background: rgba(30, 10, 40, 0.35);
-  backdrop-filter: blur(12px); color: white; text-align: center;
-}
-#startScreen h2 {
-  font-size: clamp(24px, 5vw, 42px); font-weight: 300; letter-spacing: 5px;
-}
-#startScreen p {
-  font-size: 12px; letter-spacing: 1px; opacity: .8; padding: 0 20px;
-}
-#startButton {
-  margin-top: 10px; padding: 15px 35px;
-  border: 1px solid rgba(255,255,255,.8); border-radius: 40px;
-  color: white; background: transparent; cursor: pointer;
-  letter-spacing: 2px; font-size: 11px; transition: .3s;
-}
+#startScreen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 20px; background: rgba(30, 10, 40, 0.35); backdrop-filter: blur(12px); color: white; text-align: center; }
+#startScreen h2 { font-size: clamp(24px, 5vw, 42px); font-weight: 300; letter-spacing: 5px; }
+#startScreen p { font-size: 12px; letter-spacing: 1px; opacity: .8; padding: 0 20px; }
+#startButton { margin-top: 10px; padding: 15px 35px; border: 1px solid rgba(255,255,255,.8); border-radius: 40px; color: white; background: transparent; cursor: pointer; letter-spacing: 2px; font-size: 11px; transition: .3s; }
 #startButton:hover { color: #a64bba; background: white; }
 #startButton:disabled { opacity: .55; cursor: wait; }
 #cameraPreview { display: none !important; }
-@media (max-width: 600px) {
-  #interface { top: 20px; left: 20px; }
-}
+@media (max-width: 600px) { #interface { top: 20px; left: 20px; } }
 </style>
 </head>
 <body>
@@ -54,7 +30,6 @@ canvas { position: fixed; inset: 0; display: block; z-index: 1; }
   <p>two fingers for maximum pleasure</p>
   <div id="status" role="status" aria-live="polite">waiting for pleasure . . .</div>
 </div>
-
 <div id="startScreen">
   <h2>activate queer pleasure</h2>
   <p>camera + fingers = queer pleasure experience</p>
@@ -64,16 +39,33 @@ canvas { position: fixed; inset: 0; display: block; z-index: 1; }
 <script>
 "use strict";
 
-// -------------------- State --------------------
+// -------------------- Performance settings --------------------
+// Hand inference follows each new camera frame. The more expensive body
+// segmentation, embossing and contour work are deliberately throttled.
+const SETTINGS = {
+  targetFPS: 45,
+  cameraWidth: 640,
+  cameraHeight: 480,
+  segmentationInterval: 110, // about 9 FPS
+  embossInterval: 75,        // about 13 FPS
+  embossWidth: 240,
+  maxParticles: 850,
+  maxParticlesPerPointer: 10
+};
+
 let videoElement = null;
 let handLandmarker = null;
 let bodySegmenter = null;
 let bodyMask = null;
 let bodyMaskWidth = 0;
 let bodyMaskHeight = 0;
+let bodyContourPath = null;
+let bodyContourScale = 1;
+let lastSegmentationTime = 0;
 let embossedVideoCanvas = null;
 let embossedVideoCtx = null;
 let embossedVideoFrameTime = -1;
+let lastEmbossTime = 0;
 let visionFrameRequest = null;
 let lastVideoTime = -1;
 let hands = [];
@@ -85,17 +77,15 @@ const pointerStates = {
 let pointerX = 0, pointerY = 0;
 let tracking = false;
 let detectionFrames = 0;
-let lastDetectionTime = 0;
 let trackerPhase = "idle";
 let trackerStartedAt = 0;
 let trackerCallbackReceived = false;
 let trackerVideoStartTime = 0;
-let trackerVideoLastTime = 0;
 let experienceStarted = false;
 let audioReady = false;
 let pink, purple;
+let lastStatusUpdate = 0;
 
-// Tone.js drone voices (each voice contains several layered partials)
 let oscillators = [];
 let voiceGains = [];
 let voiceFilters = [];
@@ -110,20 +100,20 @@ let sampleAudioLoaded = false;
 let currentVolumes = [0, 0, 0, 0];
 let lastAudioUpdate = 0;
 
-// Order: top-left, top-right, bottom-left, bottom-right
 const corners = [[0, 0], [1, 0], [0, 1], [1, 1]];
 const statusElement = document.getElementById("status");
 const startButton = document.getElementById("startButton");
 const startScreen = document.getElementById("startScreen");
 
 function setStatus(message) {
-  statusElement.textContent = message;
+  if (statusElement.textContent !== message) statusElement.textContent = message;
 }
 
 // -------------------- p5 setup / drawing --------------------
 function setup() {
   createCanvas(windowWidth, windowHeight);
   pixelDensity(1);
+  frameRate(SETTINGS.targetFPS);
   pink = color(255, 105, 180);
   purple = color(115, 45, 190);
   pointerX = width / 2;
@@ -137,99 +127,102 @@ function setup() {
 function draw() {
   if (!width || !height) return;
 
-  Object.values(pointerStates).forEach(state => { state.active = false; });
+  for (const state of Object.values(pointerStates)) state.active = false;
 
-  if (tracking && hands.length > 0 && videoElement) {
-    const videoWidth = videoElement.videoWidth || 640;
-    const videoHeight = videoElement.videoHeight || 480;
+  if (tracking && hands.length && videoElement) {
+    const videoWidth = videoElement.elt.videoWidth || SETTINGS.cameraWidth;
+    const videoHeight = videoElement.elt.videoHeight || SETTINGS.cameraHeight;
 
-    hands.forEach(hand => {
+    for (const hand of hands) {
       const state = pointerStates[hand.side];
       const tip = getIndexTip(hand);
-      if (!state || !tip) return;
+      if (!state || !tip) continue;
 
       const rawX = tip.x <= 1.5 ? tip.x * videoWidth : tip.x;
       const rawY = tip.y <= 1.5 ? tip.y * videoHeight : tip.y;
       const targetX = map(rawX, 0, videoWidth, width, 0);
       const targetY = map(rawY, 0, videoHeight, 0, height);
 
-      state.smoothX = lerp(state.smoothX, constrain(targetX, 0, width), 0.35);
-      state.smoothY = lerp(state.smoothY, constrain(targetY, 0, height), 0.35);
+      state.smoothX = lerp(state.smoothX, constrain(targetX, 0, width), 0.42);
+      state.smoothY = lerp(state.smoothY, constrain(targetY, 0, height), 0.42);
       state.x = state.smoothX;
       state.y = state.smoothY;
       state.speed = lerp(state.speed, dist(state.x, state.y, state.previousX, state.previousY), 0.2);
       state.active = true;
 
-      const emission = map(state.speed, 0, 35, 0, 15, true);
-      let count = floor(emission);
+      const emission = Math.min(
+        SETTINGS.maxParticlesPerPointer,
+        map(state.speed, 0, 35, 0, SETTINGS.maxParticlesPerPointer, true)
+      );
+      let count = Math.floor(emission);
       if (random() < emission - count) count++;
-
       for (let i = 0; i < count; i++) {
-        const particleX = lerp(state.x, state.previousX, random(0, 0.1));
-        const particleY = lerp(state.y, state.previousY, random(0, 0.1));
-        particles.push(new Particle(particleX, particleY, state.speed));
+        particles.push(new Particle(
+          lerp(state.x, state.previousX, random(0, 0.1)),
+          lerp(state.y, state.previousY, random(0, 0.1)),
+          state.speed
+        ));
       }
-
       state.previousX = state.x;
       state.previousY = state.y;
-    });
+    }
   }
 
-  const activePointers = Object.values(pointerStates).filter(state => state.active);
-  if (activePointers.length) {
-    pointerX = activePointers.reduce((sum, state) => sum + state.x, 0) / activePointers.length;
-    pointerY = activePointers.reduce((sum, state) => sum + state.y, 0) / activePointers.length;
+  let activeCount = 0, sumX = 0, sumY = 0;
+  for (const state of Object.values(pointerStates)) {
+    if (state.active) { activeCount++; sumX += state.x; sumY += state.y; }
+  }
+  if (activeCount) {
+    pointerX = sumX / activeCount;
+    pointerY = sumY / activeCount;
   }
 
   const gradientAmount = constrain((pointerX / width + pointerY / height) / 2, 0, 1);
   background(lerpColor(pink, purple, gradientAmount));
 
-  // Subtle monochrome embossed camera image, mirrored to match the hand map.
-  // The effect is cached per camera frame so the pixel convolution is not
-  // repeated unnecessarily between video frames.
   if (experienceStarted && videoElement) drawEmbossedVideo();
 
-  if (particles.length > 1400) particles.splice(0, particles.length - 1400);
-
+  // Compact the particle array in-place instead of repeatedly splicing it.
   blendMode(ADD);
-  for (let i = particles.length - 1; i >= 0; i--) {
-    particles[i].update();
-    particles[i].display();
-    if (particles[i].finished()) particles.splice(i, 1);
+  let writeIndex = 0;
+  for (let i = 0; i < particles.length; i++) {
+    const particle = particles[i];
+    particle.update();
+    if (!particle.finished()) {
+      particle.display();
+      particles[writeIndex++] = particle;
+    }
   }
+  particles.length = Math.min(writeIndex, SETTINGS.maxParticles);
   blendMode(BLEND);
 
-  // Keep the original soft particle aesthetic, with a continuous glow contour
-  // around the complete segmented body (including gaps between limbs).
-  if (experienceStarted && bodyMask && bodyMaskWidth > 2 && bodyMaskHeight > 2) {
-    drawBodyGlow();
-  }
+  if (experienceStarted && bodyContourPath) drawBodyGlow();
 
   noStroke();
-  activePointers.forEach(state => {
+  for (const state of Object.values(pointerStates)) {
+    if (!state.active) continue;
     fill(255, 180, 230, 20); circle(state.x, state.y, 100);
     fill(255, 180, 230, 30); circle(state.x, state.y, 65);
     fill(255, 255, 255, 100); circle(state.x, state.y, 30);
     fill(255); circle(state.x, state.y, 7);
-  });
+  }
 
   if (experienceStarted) {
-    if (tracking) {
-      setStatus("sensing pleasure");
-    } else if (trackerPhase === "detecting" && trackerCallbackReceived) {
-      setStatus("pleasure activated — finger the camera");
-    } else if (trackerPhase === "detecting" && performance.now() - trackerStartedAt > 15000) {
-      const videoAdvancing = videoElement && videoElement.elt &&
-        videoElement.elt.currentTime > trackerVideoStartTime + 0.5;
-      setStatus(videoAdvancing
-        ? "video works, but ml5 IS sucking — use a different browster"
-        : "video glitching — restart the camera or try a different browser");
-    } else if (trackerPhase === "detecting") {
-      setStatus("your pleasure begins . . .");
-    } else if (trackerPhase === "pleasure-growing") {
-      setStatus("show me those hands . . .");
-    } else {
-      setStatus("i see you — pleasure coming soon . . . ");
+    const now = performance.now();
+    if (now - lastStatusUpdate > 250) {
+      lastStatusUpdate = now;
+      if (tracking) setStatus("sensing pleasure");
+      else if (trackerPhase === "detecting" && trackerCallbackReceived) {
+        setStatus("pleasure activated — finger the camera");
+      } else if (trackerPhase === "detecting" && now - trackerStartedAt > 15000) {
+        const videoAdvancing = videoElement && videoElement.elt &&
+          videoElement.elt.currentTime > trackerVideoStartTime + 0.5;
+        setStatus(videoAdvancing
+          ? "video works, but ml5 IS sucking — use a different browster"
+          : "video glitching — restart the camera or try a different browser");
+      } else if (trackerPhase === "detecting") setStatus("your pleasure begins . . .");
+      else if (trackerPhase === "pleasure-growing") setStatus("show me those hands . . .");
+      else setStatus("i see you — pleasure coming soon . . .");
     }
     updateAudio();
   }
@@ -268,7 +261,6 @@ class Particle {
   finished() { return this.alpha <= 0; }
 }
 
-// -------------------- Camera / MediaPipe Hand Landmarker --------------------
 function getIndexTip(hand) {
   if (!hand) return null;
   const named = hand.index_finger_tip;
@@ -284,25 +276,26 @@ function getIndexTip(hand) {
   return null;
 }
 
-
+// -------------------- Embossed video (throttled + cached) --------------------
 function drawEmbossedVideo() {
   const video = videoElement && videoElement.elt;
   if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
 
-  const sourceW = 320;
-  const sourceH = Math.max(1, Math.round(sourceW * (video.videoHeight / video.videoWidth || 0.75)));
-
-  if (!embossedVideoCanvas) {
-    embossedVideoCanvas = document.createElement("canvas");
-    embossedVideoCanvas.width = sourceW;
-    embossedVideoCanvas.height = sourceH;
-    embossedVideoCtx = embossedVideoCanvas.getContext("2d", { willReadFrequently: true });
-  }
-
-  if (video.currentTime !== embossedVideoFrameTime) {
+  const now = performance.now();
+  if (now - lastEmbossTime >= SETTINGS.embossInterval && video.currentTime !== embossedVideoFrameTime) {
+    lastEmbossTime = now;
     embossedVideoFrameTime = video.currentTime;
-    embossedVideoCtx.drawImage(video, 0, 0, sourceW, sourceH);
 
+    const sourceW = SETTINGS.embossWidth;
+    const sourceH = Math.max(1, Math.round(sourceW * (video.videoHeight / video.videoWidth || 0.75)));
+    if (!embossedVideoCanvas || embossedVideoCanvas.width !== sourceW || embossedVideoCanvas.height !== sourceH) {
+      embossedVideoCanvas = document.createElement("canvas");
+      embossedVideoCanvas.width = sourceW;
+      embossedVideoCanvas.height = sourceH;
+      embossedVideoCtx = embossedVideoCanvas.getContext("2d", { willReadFrequently: true });
+    }
+
+    embossedVideoCtx.drawImage(video, 0, 0, sourceW, sourceH);
     const frame = embossedVideoCtx.getImageData(0, 0, sourceW, sourceH);
     const src = frame.data;
     const output = new Uint8ClampedArray(src.length);
@@ -310,8 +303,7 @@ function drawEmbossedVideo() {
 
     for (let y = 1; y < sourceH - 1; y++) {
       for (let x = 1; x < sourceW - 1; x++) {
-        let value = 128;
-        let k = 0;
+        let value = 128, k = 0;
         for (let ky = -1; ky <= 1; ky++) {
           for (let kx = -1; kx <= 1; kx++) {
             const index = ((y + ky) * sourceW + (x + kx)) * 4;
@@ -320,20 +312,16 @@ function drawEmbossedVideo() {
           }
         }
         const outIndex = (y * sourceW + x) * 4;
-        // Double the embossed luminance contrast around mid-gray, then invert it.
-        const highContrast = constrain((value - 128) * 2 + 128, 0, 255);
-        const negativeEmbossed = 255 - highContrast;
-        output[outIndex] = negativeEmbossed;
-        output[outIndex + 1] = negativeEmbossed;
-        output[outIndex + 2] = negativeEmbossed;
+        const embossed = 255 - constrain((value - 128) * 2 + 128, 0, 255);
+        output[outIndex] = output[outIndex + 1] = output[outIndex + 2] = embossed;
         output[outIndex + 3] = 255;
       }
     }
-
     frame.data.set(output);
     embossedVideoCtx.putImageData(frame, 0, 0);
   }
 
+  if (!embossedVideoCanvas) return;
   const ctx = drawingContext;
   ctx.save();
   ctx.globalAlpha = 0.10;
@@ -344,94 +332,132 @@ function drawEmbossedVideo() {
   ctx.restore();
 }
 
-function drawBodyGlow() {
-  const mask = bodyMask;
-  const mw = bodyMaskWidth;
-  const mh = bodyMaskHeight;
-  const ctx = drawingContext;
-  const threshold = 0;
-  const sx = width / mw;
-  const sy = height / mh;
+// -------------------- Body contour (compute once per segmentation mask) --------------------
+function buildBodyContour() {
+  bodyContourPath = null;
+  if (!bodyMask || bodyMaskWidth < 2 || bodyMaskHeight < 2 || typeof Path2D === "undefined") return;
 
-  // Marching-squares contour extraction. Unlike a skeleton overlay, this traces
-  // the actual segmented edge of arms, shoulders, torso, legs and feet.
-  const isPerson = (x, y) => {
-    if (x < 0 || y < 0 || x >= mw || y >= mh) return false;
-    return mask[y * mw + x] > threshold;
-  };
+  const mask = bodyMask, mw = bodyMaskWidth, mh = bodyMaskHeight;
+  const path = new Path2D();
+  const isPerson = (x, y) => x >= 0 && y >= 0 && x < mw && y < mh && mask[y * mw + x] > 0;
+
+  // Extract the silhouette once. The cached Path2D is replayed for each glow layer.
+  const edgePoint = (x, y) => [x, y];
+  for (let y = 0; y < mh - 1; y++) {
+    for (let x = 0; x < mw - 1; x++) {
+      const tl = isPerson(x, y) ? 1 : 0;
+      const tr = isPerson(x + 1, y) ? 1 : 0;
+      const br = isPerson(x + 1, y + 1) ? 1 : 0;
+      const bl = isPerson(x, y + 1) ? 1 : 0;
+      const code = tl * 8 + tr * 4 + br * 2 + bl;
+      if (code === 0 || code === 15) continue;
+
+      const top = edgePoint(x + 0.5, y);
+      const right = edgePoint(x + 1, y + 0.5);
+      const bottom = edgePoint(x + 0.5, y + 1);
+      const left = edgePoint(x, y + 0.5);
+      let pairs;
+      switch (code) {
+        case 1: pairs = [[left, bottom]]; break;
+        case 2: pairs = [[bottom, right]]; break;
+        case 3: pairs = [[left, right]]; break;
+        case 4: pairs = [[top, right]]; break;
+        case 5: pairs = [[top, left], [right, bottom]]; break;
+        case 6: pairs = [[top, bottom]]; break;
+        case 7: pairs = [[top, left]]; break;
+        case 8: pairs = [[top, left]]; break;
+        case 9: pairs = [[top, bottom]]; break;
+        case 10: pairs = [[top, right], [left, bottom]]; break;
+        case 11: pairs = [[top, right]]; break;
+        case 12: pairs = [[left, right]]; break;
+        case 13: pairs = [[bottom, right]]; break;
+        case 14: pairs = [[left, bottom]]; break;
+      }
+      if (pairs) for (const [a, b] of pairs) {
+        path.moveTo(a[0], a[1]);
+        path.lineTo(b[0], b[1]);
+      }
+    }
+  }
+  bodyContourPath = path;
+}
+
+function drawBodyGlow() {
+  if (!bodyContourPath) return;
+  const ctx = drawingContext;
+  const scaleX = width / bodyMaskWidth;
+  const scaleY = height / bodyMaskHeight;
+  const scale = (scaleX + scaleY) * 0.5;
+  const layers = [
+    { color: "rgba(151, 74, 255, 0.22)", blur: 38, lineWidth: 22 },
+    { color: "rgba(255, 72, 202, 0.34)", blur: 25, lineWidth: 13 },
+    { color: "rgba(205, 105, 255, 0.62)", blur: 13, lineWidth: 6 },
+    { color: "rgba(255, 232, 252, 0.98)", blur: 5, lineWidth: 2.4 }
+  ];
 
   ctx.save();
   ctx.globalCompositeOperation = "screen";
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-
-  const layers = [
-    // Broad atmospheric halo around the full silhouette.
-    { color: "rgba(151, 74, 255, 0.22)", blur: 38, lineWidth: 22 },
-    // Saturated pink edge bloom for stronger separation from the background.
-    { color: "rgba(255, 72, 202, 0.34)", blur: 25, lineWidth: 13 },
-    // Defined violet edge that follows shoulders, arms, torso and legs.
-    { color: "rgba(205, 105, 255, 0.62)", blur: 13, lineWidth: 6 },
-    // Fine luminous inner rim for a crisp embossed-looking contour.
-    { color: "rgba(255, 232, 252, 0.98)", blur: 5, lineWidth: 2.4 }
-  ];
-
+  ctx.translate(width, 0);
+  ctx.scale(-scaleX, scaleY);
   for (const layer of layers) {
     ctx.beginPath();
-
-    for (let y = 0; y < mh - 1; y++) {
-      for (let x = 0; x < mw - 1; x++) {
-        const tl = isPerson(x, y) ? 1 : 0;
-        const tr = isPerson(x + 1, y) ? 1 : 0;
-        const br = isPerson(x + 1, y + 1) ? 1 : 0;
-        const bl = isPerson(x, y + 1) ? 1 : 0;
-        const code = tl * 8 + tr * 4 + br * 2 + bl;
-        if (code === 0 || code === 15) continue;
-
-        const top = [width - (x + 0.5) * sx, y * sy];
-        const right = [width - (x + 1) * sx, (y + 0.5) * sy];
-        const bottom = [width - (x + 0.5) * sx, (y + 1) * sy];
-        const left = [width - x * sx, (y + 0.5) * sy];
-
-        const pairs = {
-          1: [[left, bottom]], 2: [[bottom, right]],
-          3: [[left, right]], 4: [[top, right]],
-          5: [[top, left], [right, bottom]],
-          6: [[top, bottom]], 7: [[top, left]],
-          8: [[top, left]], 9: [[top, bottom]],
-          10: [[top, right], [left, bottom]],
-          11: [[top, right]], 12: [[left, right]],
-          13: [[bottom, right]], 14: [[left, bottom]]
-        }[code];
-
-        if (!pairs) continue;
-        for (const [a, b] of pairs) {
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-        }
-      }
-    }
-
+    // Path2D coordinates are in mask pixels; scale stroke/blur inversely.
     ctx.strokeStyle = layer.color;
-    ctx.lineWidth = layer.lineWidth;
+    ctx.lineWidth = layer.lineWidth / scale;
     ctx.shadowColor = layer.color;
-    ctx.shadowBlur = layer.blur;
-    ctx.stroke();
+    ctx.shadowBlur = layer.blur / scale;
+    ctx.stroke(bodyContourPath);
   }
-
   ctx.restore();
 }
 
+// -------------------- MediaPipe inference --------------------
 function processHandLandmarkerFrame() {
   if (!handLandmarker || !videoElement || !experienceStarted) return;
   const video = videoElement.elt;
+
   if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
-    try {
-      const timestamp = performance.now();
-      const result = handLandmarker.detectForVideo(video, timestamp);
+    const timestamp = performance.now();
 
-      if (bodySegmenter) {
+    try {
+      // Hand inference stays on every fresh camera frame for responsive pointers.
+      const result = handLandmarker.detectForVideo(video, timestamp);
+      trackerCallbackReceived = true;
+      detectionFrames++;
+
+      const landmarks = result && result.landmarks ? result.landmarks : [];
+      const handedness = result && result.handedness ? result.handedness : [];
+      if (landmarks.length) {
+        const names = ["wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip",
+          "index_finger_mcp", "index_finger_pip", "index_finger_dip", "index_finger_tip",
+          "middle_finger_mcp", "middle_finger_pip", "middle_finger_dip", "middle_finger_tip",
+          "ring_finger_mcp", "ring_finger_pip", "ring_finger_dip", "ring_finger_tip",
+          "pinky_mcp", "pinky_pip", "pinky_dip", "pinky_tip"];
+
+        hands = landmarks.map((points, index) => {
+          const category = handedness[index] && handedness[index][0]
+            ? handedness[index][0].categoryName : null;
+          return {
+            side: category === "Left" || category === "Right"
+              ? category : (index === 0 ? "Right" : "Left"),
+            keypoints: points.map((point, pointIndex) => ({
+              x: point.x, y: point.y, z: point.z, name: names[pointIndex] || `point_${pointIndex}`
+            }))
+          };
+        });
+        tracking = hands.some(hand => Boolean(getIndexTip(hand)));
+      } else {
+        hands = [];
+        tracking = false;
+      }
+
+      // Body segmentation is intentionally slower; the last mask remains visible
+      // between updates, so the outline stays continuous rather than flickering.
+      if (bodySegmenter && timestamp - lastSegmentationTime >= SETTINGS.segmentationInterval) {
+        lastSegmentationTime = timestamp;
         const bodyResult = bodySegmenter.segmentForVideo(video, timestamp);
         const categoryMask = bodyResult && bodyResult.categoryMask;
         if (categoryMask) {
@@ -439,42 +465,8 @@ function processHandLandmarkerFrame() {
           bodyMaskWidth = categoryMask.width;
           bodyMaskHeight = categoryMask.height;
           if (typeof categoryMask.close === "function") categoryMask.close();
+          buildBodyContour();
         }
-      }
-
-      trackerCallbackReceived = true;
-      detectionFrames++;
-      const landmarks = result && result.landmarks ? result.landmarks : [];
-      const handedness = result && result.handedness ? result.handedness : [];
-
-      if (landmarks.length) {
-        const names = ["wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip", "index_finger_mcp", "index_finger_pip", "index_finger_dip", "index_finger_tip", "middle_finger_mcp", "middle_finger_pip", "middle_finger_dip", "middle_finger_tip", "ring_finger_mcp", "ring_finger_pip", "ring_finger_dip", "ring_finger_tip", "pinky_mcp", "pinky_pip", "pinky_dip", "pinky_tip"];
-
-        hands = landmarks.map((points, index) => {
-          const category = handedness[index] && handedness[index][0]
-            ? handedness[index][0].categoryName
-            : null;
-          return {
-            side: category === "Left" || category === "Right"
-              ? category
-              : (index === 0 ? "Right" : "Left"),
-            keypoints: points.map((point, pointIndex) => ({
-              x: point.x, y: point.y, z: point.z,
-              name: names[pointIndex] || `point_${pointIndex}`
-            }))
-          };
-        });
-
-        tracking = hands.some(hand => Boolean(getIndexTip(hand)));
-        if (tracking) {
-          const count = hands.filter(hand => getIndexTip(hand)).length;
-          setStatus(count === 2
-            ? "i see you girl — cute nails"
-            : "i see you pointing, girl — gimme more");
-        }
-      } else {
-        hands = [];
-        tracking = false;
       }
     } catch (error) {
       console.error("MediaPipe has problems:", error);
@@ -487,13 +479,11 @@ function processHandLandmarkerFrame() {
 }
 
 async function startCameraAndTracking() {
-  if (typeof createCapture !== "function") {
-    throw new Error("p5 came early. please try p5.js again.");
-  }
+  if (typeof createCapture !== "function") throw new Error("p5 came early. please try p5.js again.");
 
   setStatus("dialating . . .");
   videoElement = createCapture(VIDEO);
-  videoElement.size(640, 480);
+  videoElement.size(SETTINGS.cameraWidth, SETTINGS.cameraHeight);
   videoElement.hide();
   const cameraVideo = videoElement.elt;
   cameraVideo.muted = true;
@@ -526,12 +516,11 @@ async function startCameraAndTracking() {
 
   setStatus("get ready for heavy petting . . .");
   trackerPhase = "pleasure-loading";
-  // Use MediaPipe directly rather than ml5's wrapper. This avoids the ml5
-  // inference loop that was loading successfully but never returning results.
   const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
   const visionFiles = await vision.FilesetResolver.forVisionTasks(
     "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
   );
+
   handLandmarker = await vision.HandLandmarker.createFromOptions(visionFiles, {
     baseOptions: {
       modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
@@ -554,15 +543,13 @@ async function startCameraAndTracking() {
   detectionFrames = 0;
   trackerCallbackReceived = false;
   lastVideoTime = -1;
+  lastSegmentationTime = 0;
   hands = [];
   tracking = false;
   trackerPhase = "detecting";
+  trackerStartedAt = performance.now();
+  trackerVideoStartTime = cameraVideo.currentTime;
   setStatus("vibrator running — show me some love");
-  console.log("foreplay success", {
-    videoWidth: cameraVideo.videoWidth,
-    videoHeight: cameraVideo.videoHeight,
-    readyState: cameraVideo.readyState
-  });
   experienceStarted = true;
   visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
 }
@@ -570,13 +557,9 @@ async function startCameraAndTracking() {
 // -------------------- Tone.js audio --------------------
 async function startAudio() {
   if (!window.Tone) throw new Error("Tone.js blew early. try again.");
-
-  // Must be called directly from the button's user gesture.
   await Tone.start();
 
-  // A darker, thicker shared effects chain. The master gain provides headroom
-  // because the drones now contain more layers and stronger nonlinear processing.
-  distortion = new Tone.Distortion({ distortion: 0.52, oversample: "4x" });
+  distortion = new Tone.Distortion({ distortion: 0.52, oversample: "2x" });
   chorus = new Tone.Chorus({ frequency: 0.11, delayTime: 7, depth: 0.72, wet: 0.38 });
   chorus.start();
   delay = new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.28, wet: 0.22 });
@@ -584,23 +567,14 @@ async function startAudio() {
   masterGain = new Tone.Gain(0.72);
   await reverb.generate();
 
-  // Saturation thickens the sound; chorus, delay and long reverb create a
-  // wide, hazy tail. Keep the chain's output controlled to avoid harsh clipping.
   distortion.connect(chorus);
   chorus.connect(delay);
   delay.connect(reverb);
   reverb.connect(masterGain);
   masterGain.toDestination();
 
-  // A separate sample channel keeps the MP3 independent of the synthesized
-  // drone effects. Put queer.dream.brynn~.mp3 beside this HTML file.
   sampleGain = new Tone.Gain(0.1).toDestination();
-  samplePlayer = new Tone.Player({
-    loop: true,
-    fadeIn: 0.8,
-    fadeOut: 0.8
-  }).connect(sampleGain);
-
+  samplePlayer = new Tone.Player({ loop: true, fadeIn: 0.8, fadeOut: 0.8 }).connect(sampleGain);
   try {
     await samplePlayer.load("sound/queer.dream.brynn~.mp3");
     sampleAudioLoaded = true;
@@ -610,27 +584,20 @@ async function startAudio() {
     sampleAudioLoaded = false;
   }
 
-  // The four fundamentals and their corner identities are unchanged.
-  // Darker filters emphasize the body of each drone instead of bright highs.
   const voiceSpecs = [
-    { frequency: 528, type: "square", cutoff: 2300, resonance: 1.4, drift: 0.018 }, // top-left
-    { frequency: 964, type: "sawtooth", cutoff: 2900, resonance: 1.8, drift: 0.014 }, // top-right
-    { frequency: 174, type: "sine", cutoff: 1250, resonance: 1.1, drift: 0.022 }, // bottom-left
-    { frequency: 432, type: "triangle", cutoff: 1900, resonance: 1.5, drift: 0.017 } // bottom-right
+    { frequency: 528, type: "square", cutoff: 2300, resonance: 1.4, drift: 0.018 },
+    { frequency: 964, type: "sawtooth", cutoff: 2900, resonance: 1.8, drift: 0.014 },
+    { frequency: 174, type: "sine", cutoff: 1250, resonance: 1.1, drift: 0.022 },
+    { frequency: 432, type: "triangle", cutoff: 1900, resonance: 1.5, drift: 0.017 }
   ];
 
   voiceSpecs.forEach((spec, voiceIndex) => {
     const voiceFilter = new Tone.Filter({
-      frequency: spec.cutoff,
-      type: "lowpass",
-      rolloff: -24,
-      Q: spec.resonance
+      frequency: spec.cutoff, type: "lowpass", rolloff: -24, Q: spec.resonance
     }).connect(distortion);
     const voiceGain = new Tone.Gain(0).connect(voiceFilter);
     voiceFilters.push(voiceFilter);
 
-    // A quiet sub-octave, a three-voice detuned body, and soft upper partials
-    // make each sound feel like a continuous, layered drone.
     const layers = [
       { ratio: 0.5, level: 0.16, type: "sine", detune: -2.5 },
       { ratio: 1, level: 0.42, type: spec.type, detune: -3.2 },
@@ -644,44 +611,26 @@ async function startAudio() {
     layers.forEach((layer, layerIndex) => {
       const partialGain = new Tone.Gain(layer.level);
       partialGain.connect(voiceGain);
-
       const oscillator = new Tone.Oscillator({
-        frequency: spec.frequency * layer.ratio,
-        type: layer.type,
-        detune: layer.detune
+        frequency: spec.frequency * layer.ratio, type: layer.type, detune: layer.detune
       }).connect(partialGain);
       oscillator.start();
       oscillators.push(oscillator);
 
-      // Very slow independent pitch movement. The fundamental remains centered
-      // on its assigned frequency while the surrounding layers gently shimmer.
-      const pitchDrift = new Tone.LFO(
-        spec.drift * (1 + layerIndex * 0.12),
-        layerIndex === 0 ? -1.2 : -2.8,
-        layerIndex === 0 ? 1.2 : 2.8
-      ).connect(oscillator.detune);
-      pitchDrift.start();
-
-      // Slow, subtle amplitude breathing on the harmonics and unison layers.
-      if (layerIndex > 0) {
-        const base = layer.level;
-        const breathing = new Tone.LFO(
-          0.018 + voiceIndex * 0.004 + layerIndex * 0.003,
-          base * 0.62,
-          base * 1.18
-        ).connect(partialGain.gain);
-        breathing.start();
+      // Keep the slow independent pitch shimmer, but use fewer automation nodes:
+      // only the three unison fundamentals receive pitch drift.
+      if (layerIndex >= 1 && layerIndex <= 3) {
+        const pitchDrift = new Tone.LFO(
+          spec.drift, -2.2, 2.2
+        ).connect(oscillator.detune);
+        pitchDrift.start();
       }
     });
 
-    // A slow filter swell gives the drone a gradual, organic sense of motion.
     const filterLfo = new Tone.LFO(
-      0.025 + voiceIndex * 0.006,
-      spec.cutoff * 0.72,
-      spec.cutoff * 1.08
+      0.025 + voiceIndex * 0.006, spec.cutoff * 0.72, spec.cutoff * 1.08
     ).connect(voiceFilter.frequency);
     filterLfo.start();
-
     voiceGains.push(voiceGain);
   });
 
@@ -690,70 +639,58 @@ async function startAudio() {
 
 function updateAudio() {
   if (!audioReady || !voiceGains.length || !width || !height) return;
-
-  // Limit parameter updates to 25 times per second to keep transitions smooth.
   const now = performance.now();
   if (now - lastAudioUpdate < 40) return;
   const elapsed = lastAudioUpdate ? (now - lastAudioUpdate) / 1000 : 0.04;
   lastAudioUpdate = now;
 
-  const activePointers = Object.values(pointerStates).filter(state => state.active);
-  const positions = activePointers.length
-    ? activePointers.map(state => ({
-        x: constrain(state.x / width, 0, 1),
-        y: constrain(state.y / height, 0, 1)
-      }))
-    : [{ x: 0.5, y: 0.5 }];
-
+  const positions = [];
+  for (const state of Object.values(pointerStates)) {
+    if (state.active) positions.push({
+      x: constrain(state.x / width, 0, 1),
+      y: constrain(state.y / height, 0, 1)
+    });
+  }
+  if (!positions.length) positions.push({ x: 0.5, y: 0.5 });
   const smoothing = 1 - Math.exp(-elapsed / 0.18);
 
-  // Sample volume follows the tracked fingertip position(s): 100% at the
-  // screen center, smoothly falling to 10% at the outer edges/corners.
-  // If both hands are visible, the fingertip closest to center leads the level.
   if (sampleAudioLoaded && sampleGain) {
     let centerLevel = 0.1;
-    activePointers.forEach(state => {
+    for (const state of Object.values(pointerStates)) {
+      if (!state.active) continue;
       const dx = (state.x / width - 0.5) * 2;
       const dy = (state.y / height - 0.5) * 2;
-      const normalizedDistance = constrain(
-        Math.sqrt(dx * dx + dy * dy) / Math.sqrt(2),
-        0, 1
-      );
+      const normalizedDistance = constrain(Math.sqrt(dx * dx + dy * dy) / Math.sqrt(2), 0, 1);
       const fadeCurve = Math.pow(Math.cos(normalizedDistance * Math.PI / 2), 2);
-      const fingertipLevel = 0.1 + 0.9 * fadeCurve;
-      centerLevel = Math.max(centerLevel, fingertipLevel);
-    });
+      centerLevel = Math.max(centerLevel, 0.1 + 0.9 * fadeCurve);
+    }
     sampleGain.gain.rampTo(centerLevel, 0.12);
   }
 
   for (let i = 0; i < voiceGains.length; i++) {
     let targetVolume = 0.005;
-    positions.forEach(position => {
+    for (const position of positions) {
       const dx = position.x - corners[i][0];
       const dy = position.y - corners[i][1];
-      const centerRadius = Math.sqrt(0.5);
-      const fadePosition = constrain(Math.sqrt(dx * dx + dy * dy) / centerRadius, 0, 1);
+      const fadePosition = constrain(Math.sqrt(dx * dx + dy * dy) / Math.sqrt(0.5), 0, 1);
       const fadeCurve = Math.pow(Math.cos(fadePosition * Math.PI / 2), 2);
-      const minimumLevel = 0.05;
-      const handVolume = 0.1 * (minimumLevel + (1 - minimumLevel) * fadeCurve);
-      targetVolume = Math.max(targetVolume, handVolume);
-    });
-
+      targetVolume = Math.max(targetVolume, 0.1 * (0.05 + 0.95 * fadeCurve));
+    }
     currentVolumes[i] += (targetVolume - currentVolumes[i]) * smoothing;
     voiceGains[i].gain.rampTo(currentVolumes[i], 0.11);
   }
 
-  const averageX = positions.reduce((sum, position) => sum + position.x, 0) / positions.length;
-  const averageY = positions.reduce((sum, position) => sum + position.y, 0) / positions.length;
+  let averageX = 0, averageY = 0;
+  for (const p of positions) { averageX += p.x; averageY += p.y; }
+  averageX /= positions.length;
+  averageY /= positions.length;
   const distanceFromCenter = Math.sqrt(
     Math.pow((averageX - 0.5) * 2, 2) + Math.pow((averageY - 0.5) * 2, 2)
   ) / Math.sqrt(2);
   const edgeAmount = constrain(distanceFromCenter, 0, 1);
-  if (distortion) {
-    distortion.distortion = 0.42 + edgeAmount * 0.53;
-  }
 
-  // A little more wet signal near the edges makes the sound bloom spatially.
+  // Audio-rate parameter changes are eased and throttled with the rest of the UI.
+  if (distortion) distortion.distortion = 0.42 + edgeAmount * 0.53;
   if (reverb) reverb.wet.rampTo(0.46 + edgeAmount * 0.16, 0.2);
   if (delay) delay.wet.rampTo(0.18 + edgeAmount * 0.10, 0.2);
 }
@@ -761,18 +698,14 @@ function updateAudio() {
 // -------------------- Start button --------------------
 startButton.addEventListener("click", async () => {
   if (experienceStarted) return;
-
   startButton.disabled = true;
   startButton.textContent = "blushing . . .";
   setStatus("requesting ethusiastic consent for these vibes");
 
   try {
-    // Start audio immediately within the click handler to satisfy browser autoplay policy.
     await startAudio();
     setStatus("i can hear you. warming up for heavy petting . . .");
-
     await startCameraAndTracking();
-
     experienceStarted = true;
     startScreen.style.display = "none";
     setStatus("i'm hot — i'm ready to go");
@@ -782,12 +715,12 @@ startButton.addEventListener("click", async () => {
     startButton.disabled = false;
     startButton.textContent = "TRY AGAIN";
 
-    // If startup failed, stop the detector and camera cleanly.
     if (visionFrameRequest) cancelAnimationFrame(visionFrameRequest);
     visionFrameRequest = null;
     if (handLandmarker) { try { handLandmarker.close(); } catch (_) {} handLandmarker = null; }
     if (bodySegmenter) { try { bodySegmenter.close(); } catch (_) {} bodySegmenter = null; }
     bodyMask = null;
+    bodyContourPath = null;
     if (videoElement) {
       const cameraVideo = videoElement.elt || videoElement;
       if (cameraVideo.srcObject) cameraVideo.srcObject.getTracks().forEach(track => track.stop());
@@ -806,19 +739,15 @@ function windowResized() {
   if (!experienceStarted) {
     pointerX = width / 2;
     pointerY = height / 2;
-    Object.values(pointerStates).forEach(state => {
+    for (const state of Object.values(pointerStates)) {
       state.x = state.previousX = state.smoothX = width / 2;
       state.y = state.previousY = state.smoothY = height / 2;
-    });
+    }
   }
 }
 
-window.addEventListener("error", event => {
-  console.error("Page error:", event.message);
-});
-window.addEventListener("unhandledrejection", event => {
-  console.error("Unhandled promise rejection:", event.reason);
-});
+window.addEventListener("error", event => console.error("Page error:", event.message));
+window.addEventListener("unhandledrejection", event => console.error("Unhandled promise rejection:", event.reason));
 </script>
 </body>
 </html>
