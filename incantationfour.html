@@ -215,21 +215,21 @@ function draw() {
 
   if (experienceStarted) {
     if (tracking) {
-      setStatus("TRACKING ACTIVE");
+      setStatus("sensing pleasure");
     } else if (trackerPhase === "detecting" && trackerCallbackReceived) {
-      setStatus("HAND TRACKER ACTIVE — SHOW YOUR HAND TO THE CAMERA");
+      setStatus("pleasure activated — finger the camera");
     } else if (trackerPhase === "detecting" && performance.now() - trackerStartedAt > 15000) {
       const videoAdvancing = videoElement && videoElement.elt &&
         videoElement.elt.currentTime > trackerVideoStartTime + 0.5;
       setStatus(videoAdvancing
-        ? "VIDEO IS RUNNING, BUT ML5 IS NOT RETURNING RESULTS — CHECK BROWSER COMPATIBILITY"
-        : "CAMERA VIDEO IS NOT ADVANCING — RESTART CAMERA OR USE A STANDARD BROWSER TAB");
+        ? "video works, but ml5 IS sucking — use a different browster"
+        : "video glitching — restart the camera or try a different browser");
     } else if (trackerPhase === "detecting") {
-      setStatus("HAND TRACKER STARTING…");
-    } else if (trackerPhase === "model-loading") {
-      setStatus("LOADING HAND-TRACKING MODEL…");
+      setStatus("your pleasure begins . . .");
+    } else if (trackerPhase === "pleasure-growing") {
+      setStatus("show me those hands . . .");
     } else {
-      setStatus("CAMERA ACTIVE — INITIALIZING HAND TRACKER…");
+      setStatus("i see you — pleasure coming soon . . . ");
     }
     updateAudio();
   }
