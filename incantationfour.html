@@ -469,17 +469,17 @@ function processHandLandmarkerFrame() {
         if (tracking) {
           const count = hands.filter(hand => getIndexTip(hand)).length;
           setStatus(count === 2
-            ? "TRACKING ACTIVE — BOTH INDEX FINGERS DETECTED"
-            : "TRACKING ACTIVE — INDEX FINGER DETECTED");
+            ? "i see you girl — cute nails"
+            : "i see you pointing, girl — gimme more");
         }
       } else {
         hands = [];
         tracking = false;
       }
     } catch (error) {
-      console.error("MediaPipe frame detection error:", error);
-      trackerPhase = "error";
-      setStatus("TRACKING ERROR: " + (error.message || String(error)));
+      console.error("MediaPipe has problems:", error);
+      trackerPhase = "oops";
+      setStatus("everything sucks now: " + (error.message || String(error)));
       return;
     }
   }
