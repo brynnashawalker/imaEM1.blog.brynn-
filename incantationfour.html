@@ -602,7 +602,7 @@ async function startAudio() {
   }).connect(sampleGain);
 
   try {
-    await samplePlayer.load("./queer.dream.brynn~.mp3");
+    await samplePlayer.load("sound/queer.dream.brynn~.mp3");
     sampleAudioLoaded = true;
     samplePlayer.start();
   } catch (error) {
