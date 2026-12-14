@@ -1,5 +1,3 @@
-
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -69,6 +67,13 @@ canvas { position: fixed; inset: 0; display: block; z-index: 1; }
 // -------------------- State --------------------
 let videoElement = null;
 let handLandmarker = null;
+let bodySegmenter = null;
+let bodyMask = null;
+let bodyMaskWidth = 0;
+let bodyMaskHeight = 0;
+let embossedVideoCanvas = null;
+let embossedVideoCtx = null;
+let embossedVideoFrameTime = -1;
 let visionFrameRequest = null;
 let lastVideoTime = -1;
 let hands = [];
@@ -99,6 +104,9 @@ let chorus = null;
 let delay = null;
 let reverb = null;
 let masterGain = null;
+let samplePlayer = null;
+let sampleGain = null;
+let sampleAudioLoaded = false;
 let currentVolumes = [0, 0, 0, 0];
 let lastAudioUpdate = 0;
 
@@ -176,6 +184,11 @@ function draw() {
   const gradientAmount = constrain((pointerX / width + pointerY / height) / 2, 0, 1);
   background(lerpColor(pink, purple, gradientAmount));
 
+  // Subtle monochrome embossed camera image, mirrored to match the hand map.
+  // The effect is cached per camera frame so the pixel convolution is not
+  // repeated unnecessarily between video frames.
+  if (experienceStarted && videoElement) drawEmbossedVideo();
+
   if (particles.length > 1400) particles.splice(0, particles.length - 1400);
 
   blendMode(ADD);
@@ -185,6 +198,12 @@ function draw() {
     if (particles[i].finished()) particles.splice(i, 1);
   }
   blendMode(BLEND);
+
+  // Keep the original soft particle aesthetic, with a continuous glow contour
+  // around the complete segmented body (including gaps between limbs).
+  if (experienceStarted && bodyMask && bodyMaskWidth > 2 && bodyMaskHeight > 2) {
+    drawBodyGlow();
+  }
 
   noStroke();
   activePointers.forEach(state => {
@@ -265,13 +284,164 @@ function getIndexTip(hand) {
   return null;
 }
 
+
+function drawEmbossedVideo() {
+  const video = videoElement && videoElement.elt;
+  if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+  const sourceW = 320;
+  const sourceH = Math.max(1, Math.round(sourceW * (video.videoHeight / video.videoWidth || 0.75)));
+
+  if (!embossedVideoCanvas) {
+    embossedVideoCanvas = document.createElement("canvas");
+    embossedVideoCanvas.width = sourceW;
+    embossedVideoCanvas.height = sourceH;
+    embossedVideoCtx = embossedVideoCanvas.getContext("2d", { willReadFrequently: true });
+  }
+
+  if (video.currentTime !== embossedVideoFrameTime) {
+    embossedVideoFrameTime = video.currentTime;
+    embossedVideoCtx.drawImage(video, 0, 0, sourceW, sourceH);
+
+    const frame = embossedVideoCtx.getImageData(0, 0, sourceW, sourceH);
+    const src = frame.data;
+    const output = new Uint8ClampedArray(src.length);
+    const kernel = [-2, -1, 0, -1, 1, 1, 0, 1, 2];
+
+    for (let y = 1; y < sourceH - 1; y++) {
+      for (let x = 1; x < sourceW - 1; x++) {
+        let value = 128;
+        let k = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            const index = ((y + ky) * sourceW + (x + kx)) * 4;
+            const gray = src[index] * 0.299 + src[index + 1] * 0.587 + src[index + 2] * 0.114;
+            value += gray * kernel[k++];
+          }
+        }
+        const outIndex = (y * sourceW + x) * 4;
+        // Double the embossed luminance contrast around mid-gray, then invert it.
+        const highContrast = constrain((value - 128) * 2 + 128, 0, 255);
+        const negativeEmbossed = 255 - highContrast;
+        output[outIndex] = negativeEmbossed;
+        output[outIndex + 1] = negativeEmbossed;
+        output[outIndex + 2] = negativeEmbossed;
+        output[outIndex + 3] = 255;
+      }
+    }
+
+    frame.data.set(output);
+    embossedVideoCtx.putImageData(frame, 0, 0);
+  }
+
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.globalAlpha = 0.10;
+  ctx.globalCompositeOperation = "screen";
+  ctx.translate(width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(embossedVideoCanvas, 0, 0, width, height);
+  ctx.restore();
+}
+
+function drawBodyGlow() {
+  const mask = bodyMask;
+  const mw = bodyMaskWidth;
+  const mh = bodyMaskHeight;
+  const ctx = drawingContext;
+  const threshold = 0;
+  const sx = width / mw;
+  const sy = height / mh;
+
+  // Marching-squares contour extraction. Unlike a skeleton overlay, this traces
+  // the actual segmented edge of arms, shoulders, torso, legs and feet.
+  const isPerson = (x, y) => {
+    if (x < 0 || y < 0 || x >= mw || y >= mh) return false;
+    return mask[y * mw + x] > threshold;
+  };
+
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const layers = [
+    // Broad atmospheric halo around the full silhouette.
+    { color: "rgba(151, 74, 255, 0.22)", blur: 38, lineWidth: 22 },
+    // Saturated pink edge bloom for stronger separation from the background.
+    { color: "rgba(255, 72, 202, 0.34)", blur: 25, lineWidth: 13 },
+    // Defined violet edge that follows shoulders, arms, torso and legs.
+    { color: "rgba(205, 105, 255, 0.62)", blur: 13, lineWidth: 6 },
+    // Fine luminous inner rim for a crisp embossed-looking contour.
+    { color: "rgba(255, 232, 252, 0.98)", blur: 5, lineWidth: 2.4 }
+  ];
+
+  for (const layer of layers) {
+    ctx.beginPath();
+
+    for (let y = 0; y < mh - 1; y++) {
+      for (let x = 0; x < mw - 1; x++) {
+        const tl = isPerson(x, y) ? 1 : 0;
+        const tr = isPerson(x + 1, y) ? 1 : 0;
+        const br = isPerson(x + 1, y + 1) ? 1 : 0;
+        const bl = isPerson(x, y + 1) ? 1 : 0;
+        const code = tl * 8 + tr * 4 + br * 2 + bl;
+        if (code === 0 || code === 15) continue;
+
+        const top = [width - (x + 0.5) * sx, y * sy];
+        const right = [width - (x + 1) * sx, (y + 0.5) * sy];
+        const bottom = [width - (x + 0.5) * sx, (y + 1) * sy];
+        const left = [width - x * sx, (y + 0.5) * sy];
+
+        const pairs = {
+          1: [[left, bottom]], 2: [[bottom, right]],
+          3: [[left, right]], 4: [[top, right]],
+          5: [[top, left], [right, bottom]],
+          6: [[top, bottom]], 7: [[top, left]],
+          8: [[top, left]], 9: [[top, bottom]],
+          10: [[top, right], [left, bottom]],
+          11: [[top, right]], 12: [[left, right]],
+          13: [[bottom, right]], 14: [[left, bottom]]
+        }[code];
+
+        if (!pairs) continue;
+        for (const [a, b] of pairs) {
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+        }
+      }
+    }
+
+    ctx.strokeStyle = layer.color;
+    ctx.lineWidth = layer.lineWidth;
+    ctx.shadowColor = layer.color;
+    ctx.shadowBlur = layer.blur;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 function processHandLandmarkerFrame() {
   if (!handLandmarker || !videoElement || !experienceStarted) return;
   const video = videoElement.elt;
   if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     try {
-      const result = handLandmarker.detectForVideo(video, performance.now());
+      const timestamp = performance.now();
+      const result = handLandmarker.detectForVideo(video, timestamp);
+
+      if (bodySegmenter) {
+        const bodyResult = bodySegmenter.segmentForVideo(video, timestamp);
+        const categoryMask = bodyResult && bodyResult.categoryMask;
+        if (categoryMask) {
+          bodyMask = new Uint8Array(categoryMask.getAsUint8Array());
+          bodyMaskWidth = categoryMask.width;
+          bodyMaskHeight = categoryMask.height;
+          if (typeof categoryMask.close === "function") categoryMask.close();
+        }
+      }
+
       trackerCallbackReceived = true;
       detectionFrames++;
       const landmarks = result && result.landmarks ? result.landmarks : [];
@@ -371,6 +541,16 @@ async function startCameraAndTracking() {
     numHands: 2
   });
 
+  bodySegmenter = await vision.ImageSegmenter.createFromOptions(visionFiles, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite",
+      delegate: "CPU"
+    },
+    runningMode: "VIDEO",
+    outputCategoryMask: true,
+    outputConfidenceMasks: false
+  });
+
   detectionFrames = 0;
   trackerCallbackReceived = false;
   lastVideoTime = -1;
@@ -411,6 +591,24 @@ async function startAudio() {
   delay.connect(reverb);
   reverb.connect(masterGain);
   masterGain.toDestination();
+
+  // A separate sample channel keeps the MP3 independent of the synthesized
+  // drone effects. Put queer.dream.brynn~.mp3 beside this HTML file.
+  sampleGain = new Tone.Gain(0.1).toDestination();
+  samplePlayer = new Tone.Player({
+    loop: true,
+    fadeIn: 0.8,
+    fadeOut: 0.8
+  }).connect(sampleGain);
+
+  try {
+    await samplePlayer.load("./queer.dream.brynn~.mp3");
+    sampleAudioLoaded = true;
+    samplePlayer.start();
+  } catch (error) {
+    console.warn("Could not load queer.dream.brynn~.mp3:", error);
+    sampleAudioLoaded = false;
+  }
 
   // The four fundamentals and their corner identities are unchanged.
   // Darker filters emphasize the body of each drone instead of bright highs.
@@ -509,6 +707,25 @@ function updateAudio() {
 
   const smoothing = 1 - Math.exp(-elapsed / 0.18);
 
+  // Sample volume follows the tracked fingertip position(s): 100% at the
+  // screen center, smoothly falling to 10% at the outer edges/corners.
+  // If both hands are visible, the fingertip closest to center leads the level.
+  if (sampleAudioLoaded && sampleGain) {
+    let centerLevel = 0.1;
+    activePointers.forEach(state => {
+      const dx = (state.x / width - 0.5) * 2;
+      const dy = (state.y / height - 0.5) * 2;
+      const normalizedDistance = constrain(
+        Math.sqrt(dx * dx + dy * dy) / Math.sqrt(2),
+        0, 1
+      );
+      const fadeCurve = Math.pow(Math.cos(normalizedDistance * Math.PI / 2), 2);
+      const fingertipLevel = 0.1 + 0.9 * fadeCurve;
+      centerLevel = Math.max(centerLevel, fingertipLevel);
+    });
+    sampleGain.gain.rampTo(centerLevel, 0.12);
+  }
+
   for (let i = 0; i < voiceGains.length; i++) {
     let targetVolume = 0.005;
     positions.forEach(position => {
@@ -569,6 +786,8 @@ startButton.addEventListener("click", async () => {
     if (visionFrameRequest) cancelAnimationFrame(visionFrameRequest);
     visionFrameRequest = null;
     if (handLandmarker) { try { handLandmarker.close(); } catch (_) {} handLandmarker = null; }
+    if (bodySegmenter) { try { bodySegmenter.close(); } catch (_) {} bodySegmenter = null; }
+    bodyMask = null;
     if (videoElement) {
       const cameraVideo = videoElement.elt || videoElement;
       if (cameraVideo.srcObject) cameraVideo.srcObject.getTracks().forEach(track => track.stop());
