@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -56,6 +57,39 @@ letter-spacing: 2px; font-size: 11px; transition: .3s;
   mix-blend-mode: screen;
   animation: noiseFlicker 0.16s steps(2, end) infinite;
 }
+#lyricOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+#lyricText {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(88vw, 1250px);
+  color: rgba(255, 245, 255, 0.20);
+  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.18);
+  text-shadow: 0 0 18px rgba(255, 220, 250, 0.18), 0 0 48px rgba(255, 180, 235, 0.12);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(38px, 7.2vw, 112px);
+  font-weight: 400;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: translate(-50%, -50%);
+  filter: blur(0.35px);
+  will-change: opacity, left, top, transform;
+}
+@media (max-width: 600px) {
+  #lyricText { width: 90vw; font-size: clamp(34px, 10vw, 64px); }
+}
 @keyframes noiseFlicker {
   0% { transform: translate(0, 0); }
   25% { transform: translate(-1%, 0.5%); }
@@ -92,6 +126,7 @@ letter-spacing: 2px; font-size: 11px; transition: .3s;
 <svg id="videoNoise" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 100 100">
   <rect width="100" height="100" filter="url(#grainOnly)" />
 </svg>
+<div id="lyricOverlay" aria-hidden="true"><div id="lyricText"></div></div>
 
 <div id="startScreen">
 <h2>this is a queer experience</h2>
@@ -126,6 +161,53 @@ let audioReady = false;
 let pink, purple;
 let cameraProcessCanvas = null;
 let cameraProcessContext = null;
+let cameraProcessLastTime = 0;
+let originalPixels = null;
+let reliefSource = null;
+let edgeMap = null;
+let glowMap = null;
+let lastStatusMessage = "";
+let dreamTrackStartedAt = null;
+let activeLyricIndex = -1;
+let activeLyricCycle = -1;
+const lyricOverlay = document.getElementById("lyricOverlay");
+const lyricText = document.getElementById("lyricText");
+const LYRIC_FADE_IN = 0.32;
+const LYRIC_FADE_OUT = 1.8;
+const LYRIC_CUES = [
+  [4, "a queer dream defies the future"],
+  [11, "for the present pleasure of reverie living"],
+  [19, "learning and unlearning yesterday’s unreality"],
+  [27, "a future lived in past tense right now"],
+  [35, "my dream is not this"],
+  [43, "it does not have more money"],
+  [46, "though that would be nice"],
+  [49, "it does not have security"],
+  [52, "but who doesn’t want some"],
+  [56, "it does not involve success"],
+  [60, "but celebration in failure"],
+  [67, "i do not care about"],
+  [70, "life or liberty or property"],
+  [76, "or trivial pursuits of happiness"],
+  [82, "i dream for connection"],
+  [88, "a relationship with the land"],
+  [91, "and everything around me"],
+  [95, "both human and non-human"],
+  [101, "i dream for simple pleasures"],
+  [108, "i dream for moments beyond time"],
+  [115, "i dream for warm energy in space"],
+  [123, "i dream for an open heart and mind"],
+  [131, "i dream for naturing and nurturing"],
+  [140, "just simplicity and possibility"],
+  [147, "with a healthy dose of play"]
+];
+const CAMERA_PROCESS_INTERVAL = 1000 / 30;
+const BAYER = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5
+];
 
 // Tone.js audio
 let audioPlayers = [];
@@ -155,6 +237,11 @@ cameraProcessCanvas = document.createElement("canvas");
 cameraProcessCanvas.width = 320;
 cameraProcessCanvas.height = 240;
 cameraProcessContext = cameraProcessCanvas.getContext("2d", { willReadFrequently: true });
+const pixelCount = cameraProcessCanvas.width * cameraProcessCanvas.height;
+originalPixels = new Uint8ClampedArray(pixelCount * 4);
+reliefSource = new Uint8ClampedArray(pixelCount * 4);
+edgeMap = new Float32Array(pixelCount);
+glowMap = new Float32Array(pixelCount);
 pink = color(255, 105, 180);
 purple = color(115, 45, 190);
 smoothX = pointerX = previousX = width / 2;
@@ -194,6 +281,7 @@ previousY = pointerY;
 
 const gradientAmount = constrain((pointerX / width + pointerY / height) / 2, 0, 1);
 background(lerpColor(pink, purple, gradientAmount));
+updateLyrics();
 
 // Convert the live camera image pixel-by-pixel to a grayscale negative.
 // This avoids browser video-filter support entirely, including Safari's
@@ -202,7 +290,9 @@ if (experienceStarted && videoElement && videoElement.elt &&
     cameraProcessCanvas && cameraProcessContext) {
   const cameraVideo = videoElement.elt;
   if (cameraVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-      cameraVideo.videoWidth > 0 && cameraVideo.videoHeight > 0) {
+      cameraVideo.videoWidth > 0 && cameraVideo.videoHeight > 0 &&
+      performance.now() - cameraProcessLastTime >= CAMERA_PROCESS_INTERVAL) {
+    cameraProcessLastTime = performance.now();
     try {
       const processCtx = cameraProcessContext;
       const processWidth = cameraProcessCanvas.width;
@@ -232,7 +322,7 @@ if (experienceStarted && videoElement && videoElement.elt &&
           negative = Math.max(0, Math.min(255, (negative - 128) * 2.4 + 128));
           // A very light 4x4 ordered-dither pattern adds tonal texture without
           // turning the picture into coarse, flat blocks.
-          negative = Math.max(0, Math.min(255, negative + (bayer[y % 4][x % 4] - 7.5) * 0.45));
+          negative = Math.max(0, Math.min(255, negative + (BAYER[(y & 3) * 4 + (x & 3)] - 7.5) * 0.45));
           pixels[i] = negative;
           pixels[i + 1] = negative;
           pixels[i + 2] = negative;
@@ -367,11 +457,16 @@ particles.push(new Particle(particleX, particleY, speed));
 if (particles.length > 900) particles.splice(0, particles.length - 900);
 
 blendMode(ADD);
-for (let i = particles.length - 1; i >= 0; i--) {
-particles[i].update();
-particles[i].display();
-if (particles[i].finished()) particles.splice(i, 1);
+let aliveCount = 0;
+for (let i = 0, length = particles.length; i < length; i++) {
+  const particle = particles[i];
+  particle.update();
+  if (!particle.finished()) {
+    particle.display();
+    particles[aliveCount++] = particle;
+  }
 }
+particles.length = aliveCount;
 blendMode(BLEND);
 
 noStroke();
@@ -461,17 +556,14 @@ const result = handLandmarker.detectForVideo(video, performance.now());
 trackerCallbackReceived = true;
 detectionFrames++;
 const landmarks = result && result.landmarks ? result.landmarks : [];
-if (landmarks.length) {
-const names = ["wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip", "index_finger_mcp", "index_finger_pip", "index_finger_dip", "index_finger_tip", "middle_finger_mcp", "middle_finger_pip", "middle_finger_dip", "middle_finger_tip", "ring_finger_mcp", "ring_finger_pip", "ring_finger_dip", "ring_finger_tip", "pinky_mcp", "pinky_pip", "pinky_dip", "pinky_tip"];
-hands = landmarks.map(points => ({
-keypoints: points.map((point, index) => ({ x: point.x, y: point.y, z: point.z, name: names[index] || `point_${index}` }))
-}));
-tracking = Boolean(getIndexTip(hands[0]));
+// MediaPipe can return either hand (or both). Select the first detected
+// hand with a valid index fingertip, regardless of left/right handedness.
+// Keep only the fingertip to minimize per-frame object allocation.
+const detectedHand = landmarks.find(points => points && points[8]);
+const tip = detectedHand && detectedHand[8];
+hands = tip ? [{ index_finger_tip: { x: tip.x, y: tip.y } }] : [];
+tracking = Boolean(tip);
 if (tracking) setStatus("TRACKING ACTIVE — INDEX FINGER DETECTED");
-} else {
-hands = [];
-tracking = false;
-}
 } catch (error) {
 console.error("MediaPipe frame detection error:", error);
 trackerPhase = "error";
@@ -535,7 +627,7 @@ modelAssetPath: "https\://storage.googleapis.com/mediapipe-models/hand_landmarke
 delegate: "CPU"
 },
 runningMode: "VIDEO",
-numHands: 1
+numHands: 2
 });
 
 detectionFrames = 0;
@@ -552,6 +644,65 @@ readyState: cameraVideo.readyState
 });
 experienceStarted = true;
 visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
+}
+
+// -------------------- Timed ghost-text overlay --------------------
+function chooseLyricPosition() {
+  // Keep phrases comfortably inside the frame while changing their placement
+  // on every appearance, including when the song loops.
+  const x = 18 + Math.random() * 64;
+  const y = 22 + Math.random() * 56;
+  const rotation = (Math.random() - 0.5) * 5;
+  lyricText.style.left = `${x}%`;
+  lyricText.style.top = `${y}%`;
+  lyricText.style.transform = `translate(-50%, -50%) rotate(${rotation.toFixed(2)}deg)`;
+}
+
+function updateLyrics() {
+  if (dreamTrackStartedAt === null || !audioPlayers[4] || !audioPlayers[4].loaded) {
+    lyricOverlay.style.opacity = "0";
+    return;
+  }
+
+  const trackDuration = audioPlayers[4].buffer.duration;
+  // The cue sheet is aligned to the beginning of queer.dream.brynn~.mp3.
+  // Use that file's actual decoded duration so the sequence restarts in sync
+  // with the looping audio rather than relying on a guessed loop length.
+  if (!Number.isFinite(trackDuration) || trackDuration <= LYRIC_CUES[LYRIC_CUES.length - 1][0]) {
+    lyricOverlay.style.opacity = "0";
+    return;
+  }
+
+  const elapsed = Math.max(0, Tone.now() - dreamTrackStartedAt);
+  const cycle = Math.floor(elapsed / trackDuration);
+  const trackTime = elapsed - cycle * trackDuration;
+  let cueIndex = -1;
+  for (let i = LYRIC_CUES.length - 1; i >= 0; i--) {
+    if (trackTime >= LYRIC_CUES[i][0]) { cueIndex = i; break; }
+  }
+
+  if (cueIndex < 0) {
+    activeLyricIndex = -1;
+    lyricOverlay.style.opacity = "0";
+    return;
+  }
+
+  if (cueIndex !== activeLyricIndex || cycle !== activeLyricCycle) {
+    activeLyricIndex = cueIndex;
+    activeLyricCycle = cycle;
+    lyricText.textContent = LYRIC_CUES[cueIndex][1];
+    chooseLyricPosition();
+  }
+
+  const cueStart = LYRIC_CUES[cueIndex][0];
+  const cueEnd = cueIndex + 1 < LYRIC_CUES.length ? LYRIC_CUES[cueIndex + 1][0] : trackDuration;
+  const cueElapsed = trackTime - cueStart;
+  const cueRemaining = cueEnd - trackTime;
+  const fadeIn = Math.min(1, cueElapsed / LYRIC_FADE_IN);
+  const fadeOut = Math.min(1, cueRemaining / Math.min(LYRIC_FADE_OUT, Math.max(0.5, (cueEnd - cueStart) * 0.42)));
+  // Fast emergence, long dissolving tail; a low peak opacity keeps the text ghostlike.
+  const opacity = 0.82 * (1 - Math.pow(1 - fadeIn, 3)) * Math.pow(fadeOut, 1.65);
+  lyricOverlay.style.opacity = opacity.toFixed(3);
 }
 
 // -------------------- Tone.js audio --------------------
@@ -616,7 +767,13 @@ function startLoadedPlayers() {
   audioPlayers.forEach((player, index) => {
     if (player && player.loaded && player.state !== "started") {
       try {
-        player.start();
+        const scheduledStart = Tone.now();
+        player.start(scheduledStart);
+        if (index === 4) {
+          dreamTrackStartedAt = scheduledStart;
+          activeLyricIndex = -1;
+          activeLyricCycle = -1;
+        }
         console.log("Started MP3 player:", index + 1);
       } catch (error) {
         console.warn("Could not start MP3 player:", index + 1, error);
@@ -709,6 +866,10 @@ videoElement = null;
 trackerPhase = "idle";
 tracking = false;
 hands = [];
+dreamTrackStartedAt = null;
+activeLyricIndex = -1;
+activeLyricCycle = -1;
+lyricOverlay.style.opacity = "0";
 }
 });
 
