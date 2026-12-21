@@ -721,9 +721,11 @@ function updateLyrics() {
     chooseLyricPosition(LYRIC_CUES[cueIndex][1]);
   }
 
-  // Reveal the phrase character by character across its complete cue window.
-  // The final phrase finishes at 2:31 (151 seconds), then clears.
-  const typingProgress = Math.min(1, cueElapsed / cueDuration);
+  // Finish typing one second before the next cue. The final phrase is the
+  // exception: it continues typing until the 2:31 endpoint.
+  const isFinalPhrase = cueIndex === LYRIC_CUES.length - 1;
+  const typingDuration = isFinalPhrase ? cueDuration : Math.max(0.25, cueDuration - 1);
+  const typingProgress = Math.min(1, cueElapsed / typingDuration);
   const visibleCharacters = Math.min(
     LYRIC_CUES[cueIndex][1].length,
     Math.floor(typingProgress * LYRIC_CUES[cueIndex][1].length)
@@ -732,9 +734,10 @@ function updateLyrics() {
 
   const cueRemaining = cueEnd - trackTime;
   const fadeIn = Math.min(1, cueElapsed / LYRIC_FADE_IN);
-  const fadeOutDuration = Math.min(LYRIC_FADE_OUT, Math.max(0.5, cueDuration * 0.42));
+  // A longer, softer dissolve; on short cues the fade is scaled to fit.
+  const fadeOutDuration = Math.min(2.8, Math.max(0.75, cueDuration * 0.55));
   const fadeOut = Math.min(1, cueRemaining / fadeOutDuration);
-  const opacity = 0.82 * (1 - Math.pow(1 - fadeIn, 3)) * Math.pow(fadeOut, 1.65);
+  const opacity = 0.82 * (1 - Math.pow(1 - fadeIn, 3)) * Math.pow(fadeOut, 2.2);
   lyricOverlay.style.opacity = opacity.toFixed(3);
 }
 
