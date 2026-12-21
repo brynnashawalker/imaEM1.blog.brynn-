@@ -154,6 +154,8 @@ let particles = [];
 let pointerX = 0, pointerY = 0;
 let previousX = 0, previousY = 0;
 let smoothX = 0, smoothY = 0;
+let trackedVelocityX = 0, trackedVelocityY = 0;
+let lastTrackedAt = 0;
 let speed = 0;
 let tracking = false;
 let detectionFrames = 0;
@@ -261,17 +263,29 @@ if (!width || !height) return;
 if (tracking && hands.length > 0 && videoElement) {
 const tip = getIndexTip(hands[0]);
 if (tip) {
-const videoWidth = videoElement.videoWidth || 640;
-const videoHeight = videoElement.videoHeight || 480;
-// ml5 normally reports pixel coordinates. Also accept normalized 0..1 points.
-const rawX = tip.x <= 1.5 ? tip.x * videoWidth : tip.x;
-const rawY = tip.y <= 1.5 ? tip.y * videoHeight : tip.y;
-// Mirror horizontally so movement feels natural, like looking in a mirror.
-const targetX = map(rawX, 0, videoWidth, width, 0);
-const targetY = map(rawY, 0, videoHeight, 0, height);
-smoothX = lerp(smoothX, constrain(targetX, 0, width), 0.35);
-smoothY = lerp(smoothY, constrain(targetY, 0, height), 0.35);
+const video = videoElement.elt;
+const videoWidth = video.videoWidth || 640;
+const videoHeight = video.videoHeight || 480;
+// MediaPipe landmarks are normalized. Map them to the mirrored full-screen image.
+const nx = tip.x <= 1.5 ? tip.x : tip.x / videoWidth;
+const ny = tip.y <= 1.5 ? tip.y : tip.y / videoHeight;
+const targetX = (1 - nx) * width;
+const targetY = ny * height;
+const now = performance.now();
+const dt = lastTrackedAt ? Math.max(0.001, (now - lastTrackedAt) / 1000) : 1 / 30;
+trackedVelocityX = lerp(trackedVelocityX, constrain((targetX - smoothX) / dt, -width * 2, width * 2), 0.25);
+trackedVelocityY = lerp(trackedVelocityY, constrain((targetY - smoothY) / dt, -height * 2, height * 2), 0.25);
+// Responsive follow, with enough damping to keep the fingertip visually stable.
+smoothX = lerp(smoothX, targetX, 0.52);
+smoothY = lerp(smoothY, targetY, 0.52);
+lastTrackedAt = now;
 }
+} else if (lastTrackedAt && performance.now() - lastTrackedAt < 180) {
+// Briefly continue the last movement when the fingertip leaves the camera frame.
+// Do not clamp to the canvas: the existing edge/escape particle behavior remains intact.
+const coastTime = Math.min(0.05, (performance.now() - lastTrackedAt) / 1000);
+smoothX += trackedVelocityX * coastTime * 0.12;
+smoothY += trackedVelocityY * coastTime * 0.12;
 }
 
 pointerX = smoothX;
@@ -563,11 +577,20 @@ const result = handLandmarker.detectForVideo(video, performance.now());
 trackerCallbackReceived = true;
 detectionFrames++;
 const landmarks = result && result.landmarks ? result.landmarks : [];
-// MediaPipe can return either hand (or both). Select the first detected
-// hand with a valid index fingertip, regardless of left/right handedness.
-// Keep only the fingertip to minimize per-frame object allocation.
-const detectedHand = landmarks.find(points => points && points[8]);
-const tip = detectedHand && detectedHand[8];
+// Consider both hands and choose the fingertip nearest the current pointer.
+ // This avoids jumping to the other hand when two are visible.
+const candidates = landmarks
+ .filter(points => points && points[8] && Number.isFinite(points[8].x) && Number.isFinite(points[8].y))
+ .map(points => points[8]);
+let tip = null;
+if (candidates.length) {
+ tip = candidates.reduce((best, point) => {
+   if (!best) return point;
+   const px = (1 - point.x) * width, py = point.y * height;
+   const bx = (1 - best.x) * width, by = best.y * height;
+   return dist(px, py, smoothX, smoothY) < dist(bx, by, smoothX, smoothY) ? point : best;
+ }, null);
+}
 hands = tip ? [{ index_finger_tip: { x: tip.x, y: tip.y } }] : [];
 tracking = Boolean(tip);
 if (tracking) setStatus("dreamcatcher active - catch it with your hand");
@@ -634,7 +657,10 @@ modelAssetPath: "https\://storage.googleapis.com/mediapipe-models/hand_landmarke
 delegate: "CPU"
 },
 runningMode: "VIDEO",
-numHands: 2
+numHands: 2,
+minHandDetectionConfidence: 0.38,
+minHandPresenceConfidence: 0.38,
+minTrackingConfidence: 0.38
 });
 
 detectionFrames = 0;
@@ -642,6 +668,8 @@ trackerCallbackReceived = false;
 lastVideoTime = -1;
 hands = [];
 tracking = false;
+trackedVelocityX = trackedVelocityY = 0;
+lastTrackedAt = 0;
 trackerPhase = "detecting";
 setStatus("dreamcatcher active — quick! catch it with your hand");
 console.log("don't let MediaPipe slip through your fingers", {
