@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>interactive pleasure experience</title>
+<title>queer dreamscape</title>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.11/p5.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/15.1.22/Tone.js"></script>
@@ -111,9 +111,9 @@ letter-spacing: 2px; font-size: 11px; transition: .3s;
 </head>
 <body>
 <div id="interface">
-<h1>pleasure.vibe.coding</h1>
-<p>move your index finger for pleasure</p>
-<div id="status" role="status" aria-live="polite">waiting for pleasure . . .</div>
+<h1>queer.dreaming.vibes</h1>
+<p>move your fingers to catch a queer dream</p>
+<div id="status" role="status" aria-live="polite">waiting for dreams . . .</div>
 </div>
 
 <!-- Animated monochrome grain and subtle displacement for the camera image. -->
@@ -136,9 +136,9 @@ letter-spacing: 2px; font-size: 11px; transition: .3s;
 <div id="lyricOverlay" aria-hidden="true"><div id="lyricText"></div></div>
 
 <div id="startScreen">
-<h2>this is a queer experience</h2>
-<p>allow camera access and move your index finger to activate the experience.</p>
-<button id="startButton" type="button">activate pleasure</button>
+<h2>activate queer dreaming</h2>
+<p>camera + fingers = queer dreamscape</p>
+<button id="startButton" type="button">live this queer dream</button>
 </div>
 
 <script>
@@ -484,21 +484,21 @@ fill(255); circle(pointerX, pointerY, 7);
 
 if (experienceStarted) {
 if (tracking) {
-setStatus("TRACKING ACTIVE");
+setStatus("i can sense your dreams");
 } else if (trackerPhase === "detecting" && trackerCallbackReceived) {
-setStatus("HAND TRACKER ACTIVE — SHOW YOUR HAND TO THE CAMERA");
+setStatus("with a wave of your hand, you make queer dreams come true");
 } else if (trackerPhase === "detecting" && performance.now() - trackerStartedAt > 15000) {
 const videoAdvancing = videoElement && videoElement.elt &&
 videoElement.elt.currentTime > trackerVideoStartTime + 0.5;
 setStatus(videoAdvancing
-? "VIDEO IS RUNNING, BUT ML5 IS NOT RETURNING RESULTS — CHECK BROWSER COMPATIBILITY"
-: "CAMERA VIDEO IS NOT ADVANCING — RESTART CAMERA OR USE A STANDARD BROWSER TAB");
+? "the dream is real, but ml5 is a nightmare — escape through a different browser"
+: "the dream is dying — try again");
 } else if (trackerPhase === "detecting") {
 setStatus("HAND TRACKER STARTING…");
 } else if (trackerPhase === "model-loading") {
-setStatus("LOADING HAND-TRACKING MODEL…");
+setStatus("reading your dreams…");
 } else {
-setStatus("CAMERA ACTIVE — INITIALIZING HAND TRACKER…");
+setStatus("the senses are almost ready to catch a dream…");
 }
 updateAudio();
 }
@@ -583,10 +583,10 @@ visionFrameRequest = requestAnimationFrame(processHandLandmarkerFrame);
 
 async function startCameraAndTracking() {
 if (typeof createCapture !== "function") {
-throw new Error("p5 camera capture is unavailable. Check that p5.js loaded correctly.");
+throw new Error("don't let p5 kill our dream. let's try this again!");
 }
 
-setStatus("Opening camera…");
+setStatus("opening third eye…");
 videoElement = createCapture(VIDEO);
 videoElement.size(640, 480);
 videoElement.hide();
@@ -601,7 +601,7 @@ cameraVideo.setAttribute("webkit-playsinline", "");
 await new Promise((resolve, reject) => {
 if (cameraVideo.readyState >= HTMLMediaElement.HAVE_METADATA) return resolve();
 const ready = () => { cleanup(); resolve(); };
-const failed = () => { cleanup(); reject(new Error("Camera opened, but the video stream could not be read.")); };
+const failed = () => { cleanup(); reject(new Error("third eye is open, the dream isn't reading")); };
 const cleanup = () => {
 cameraVideo.removeEventListener("loadedmetadata", ready);
 cameraVideo.removeEventListener("error", failed);
@@ -617,7 +617,7 @@ while (cameraVideo.currentTime <= firstFrame && performance.now() < frameDeadlin
 await new Promise(resolve => setTimeout(resolve, 100));
 }
 if (!cameraVideo.videoWidth || !cameraVideo.videoHeight || cameraVideo.currentTime <= firstFrame) {
-throw new Error("The camera is open, but its video frames are not advancing.");
+throw new Error("third eye is open, but it cannot see");
 }
 
 setStatus("Loading MediaPipe hand-tracking model…");
@@ -643,8 +643,8 @@ lastVideoTime = -1;
 hands = [];
 tracking = false;
 trackerPhase = "detecting";
-setStatus("HAND TRACKER RUNNING — SHOW YOUR HAND TO THE CAMERA");
-console.log("MediaPipe Hand Landmarker ready", {
+setStatus("dreamcatcher active — quick! catch it with your hand");
+console.log("don't let MediaPipe slip through your fingers", {
 videoWidth: cameraVideo.videoWidth,
 videoHeight: cameraVideo.videoHeight,
 readyState: cameraVideo.readyState
@@ -764,10 +764,10 @@ async function startAudio() {
 
   // Order: upper-left, upper-right, lower-left, lower-right.
   const audioFiles = [
-    "sound/speaker.fun.brynn~.mp3",       // upper-left
-    "sound/pleasure-mic-play.mp3",        // upper-right
-    "sound/feedthisback.brynn~.mp3",      // lower-left
-    "sound/electromagnetish.brynn~.mp3",  // lower-right
+    "sound/emf-play-brynn~.mp3",       // upper-left
+    "sound/water-play-brynn~.mp3",        // upper-right
+    "sound/speaker-play-brynn~.mp3",      // lower-left
+    "sound/reembodied-play-brynn~.mp3",  // lower-right
     "sound/queer.dream.brynn~.mp3"          // center
   ];
 
