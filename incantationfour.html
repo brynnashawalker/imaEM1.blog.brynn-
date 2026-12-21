@@ -445,7 +445,7 @@ if (experienceStarted && videoElement && videoElement.elt &&
       ctx.drawImage(cameraProcessCanvas, glitchShift, 0, width, height);
       ctx.restore();
     } catch (error) {
-      console.error("Could not process camera image into grayscale negative:", error);
+      console.error("this dream cannot be digested into grayscale negatives:", error);
     }
   }
 }
@@ -494,7 +494,7 @@ setStatus(videoAdvancing
 ? "the dream is real, but ml5 is a nightmare — escape through a different browser"
 : "the dream is dying — try again");
 } else if (trackerPhase === "detecting") {
-setStatus("HAND TRACKER STARTING…");
+setStatus("dream catcher starting");
 } else if (trackerPhase === "model-loading") {
 setStatus("reading your dreams…");
 } else {
@@ -570,11 +570,11 @@ const detectedHand = landmarks.find(points => points && points[8]);
 const tip = detectedHand && detectedHand[8];
 hands = tip ? [{ index_finger_tip: { x: tip.x, y: tip.y } }] : [];
 tracking = Boolean(tip);
-if (tracking) setStatus("TRACKING ACTIVE — INDEX FINGER DETECTED");
+if (tracking) setStatus("dreamcatcher active - catch it with your hand");
 } catch (error) {
-console.error("MediaPipe frame detection error:", error);
+console.error("MediaPipe is killing this dream:", error);
 trackerPhase = "error";
-setStatus("TRACKING ERROR: " + (error.message || String(error)));
+setStatus("the dreamcatcher breaks: " + (error.message || String(error)));
 return;
 }
 }
@@ -620,7 +620,7 @@ if (!cameraVideo.videoWidth || !cameraVideo.videoHeight || cameraVideo.currentTi
 throw new Error("third eye is open, but it cannot see");
 }
 
-setStatus("Loading MediaPipe hand-tracking model…");
+setStatus("weacing strands for the dreamcatcher…");
 trackerPhase = "model-loading";
 // Use MediaPipe directly rather than ml5's wrapper. This avoids the ml5
 // inference loop that was loading successfully but never returning results.
@@ -743,7 +743,7 @@ function updateLyrics() {
 
 // -------------------- Tone.js audio --------------------
 async function startAudio() {
-  if (!window.Tone) throw new Error("Tone.js did not load. Check your internet connection.");
+  if (!window.Tone) throw new Error("Tone.js has insomnia - refresh to let is sleep.");
 
   // This runs directly from the START button click to satisfy browser autoplay rules.
   await Tone.start();
@@ -810,9 +810,9 @@ function startLoadedPlayers() {
           activeLyricIndex = -1;
           activeLyricCycle = -1;
         }
-        console.log("Started MP3 player:", index + 1);
+        console.log("get this dreamy vibe while it's here:", index + 1);
       } catch (error) {
-        console.warn("Could not start MP3 player:", index + 1, error);
+        console.warn("the vibes are all off:", index + 1, error);
       }
     }
   });
@@ -881,12 +881,12 @@ await startCameraAndTracking();
 
 experienceStarted = true;
 startScreen.style.display = "none";
-setStatus("Hand tracker ready — show your index finger");
+setStatus("dreamcatcher ready - catch it with your hand");
 } catch (error) {
-console.error("Could not start experience:", error);
-setStatus("START FAILED: " + (error && error.message ? error.message : String(error)));
+console.error("the dream is over:", error);
+setStatus("experiencing the queer art of failure: " + (error && error.message ? error.message : String(error)));
 startButton.disabled = false;
-startButton.textContent = "TRY AGAIN";
+startButton.textContent = "pick yourself up, grrl. let's try this again";
 
 // If startup failed, stop the detector and camera cleanly.
 if (visionFrameRequest) cancelAnimationFrame(visionFrameRequest);
